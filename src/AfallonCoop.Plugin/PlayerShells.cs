@@ -99,6 +99,7 @@ internal static class PlayerShells
         var anim = m.ThisAnimator ?? m.GetComponentInChildren<Animator>();
         if (anim != null) anim.enabled = false;
         m.name = $"AfCoop_Shell_{id}";
+        ShellMarkers.Configure(m); // the NPC template's map icon would show this player as an NPC
 
         ByPlayer[id] = m;
         PlayerOf[m.Pointer] = id;
