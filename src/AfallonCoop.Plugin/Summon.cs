@@ -25,6 +25,18 @@ internal static class Summon
         return s != null && player != s.LocalId && s.Players.ContainsKey(player);
     }
 
+    /// <summary>
+    /// Neither the dead move nor a corpse is a destination. Without this, a death deep in a dungeon instance could be
+    /// skipped: the dead travel to a living member further in, or the living travel/summon to the corpse at the boss.
+    /// </summary>
+    private static bool CanTeleport(byte player, out string why)
+    {
+        if (GameInfo.PlayerDead) { why = "you are dead"; return false; }
+        if (Puppets.IsDead(player)) { why = $"{Groups.Name(player)} is dead"; return false; }
+        why = null;
+        return true;
+    }
+
     private static void Header(byte op, byte to) { W.Reset(); W.U8(Kind); W.U8(op); W.U8(to); }
 
     private static void WriteHere()
@@ -38,6 +50,7 @@ internal static class Summon
     public static void SummonPlayer(byte player)
     {
         if (!InMyGroup(player) || GameInfo.Player == null) return;
+        if (!CanTeleport(player, out var why)) { Hud.Notify("Cannot summon: " + why); return; }
         Header(OpSummon, player); WriteHere();
         CoopManager.Session.SendWorld(W.Span);
         Hud.Notify($"Summoning {Groups.Name(player)}...");
@@ -47,6 +60,7 @@ internal static class Summon
     public static void TravelTo(byte player)
     {
         if (!InMyGroup(player)) return;
+        if (!CanTeleport(player, out var why)) { Hud.Notify("Cannot travel: " + why); return; }
         Header(OpWhere, player);
         CoopManager.Session.SendWorld(W.Span);
         _travel = (player, Time.unscaledTime);
@@ -66,13 +80,14 @@ internal static class Summon
             {
                 string place = r.Str();
                 var pos = new Vector3(r.F32(), r.F32(), r.F32());
+                if (!CanTeleport(from, out var why)) { Hud.Notify("Cannot be summoned: " + why); return; }
                 string who = Groups.Name(from);
-                _pending = (place, pos, who);
-                Groups.Ask($"{who} summons you. Go there?", () => Go(place, pos, who), () => Hud.Notify($"You declined {who}'s summon"));
+                _pending = (from, place, pos, who);
+                Groups.Ask($"{who} summons you. Go there?", () => Go(from, place, pos, who), () => Hud.Notify($"You declined {who}'s summon"));
                 break;
             }
             case OpWhere:
-                if (GameInfo.Player == null) return;
+                if (GameInfo.Player == null || GameInfo.PlayerDead) return; // do not invite anyone to a corpse
                 Header(OpHere, from); WriteHere();
                 s.SendWorld(W.Span);
                 break;
@@ -82,26 +97,28 @@ internal static class Summon
                 var pos = new Vector3(r.F32(), r.F32(), r.F32());
                 if (_travel is not { } t || t.player != from || Time.unscaledTime - t.at > 10f) return;
                 _travel = null;
-                Go(place, pos, Groups.Name(from));
+                Go(from, place, pos, Groups.Name(from));
                 break;
             }
         }
     }
 
-    private static (string place, Vector3 pos, string who)? _pending; // the last summon shown (dev: answer without the popup)
+    private static (byte other, string place, Vector3 pos, string who)? _pending; // the last summon shown (dev: answer without the popup)
 
     public static string DevAnswer()
     {
         if (_pending is not { } p) return "no summon";
         _pending = null;
-        Go(p.place, p.pos, p.who);
+        Go(p.other, p.place, p.pos, p.who);
         return "going to " + p.who;
     }
 
-    private static void Go(string place, Vector3 pos, string who)
+    private static void Go(byte other, string place, Vector3 pos, string who)
     {
         _pending = null;
         if (string.IsNullOrEmpty(place)) { Hud.Notify($"{who} is not in the world"); return; }
+        // The state can have changed since the request: the dead do not move and are not a destination.
+        if (!CanTeleport(other, out var why)) { Hud.Notify("Cannot travel: " + why); return; }
         Plugin.L.LogInfo($"Summon: to {who} at '{place}' {pos}");
         if (!Dungeons.GoTo(place, pos)) Hud.Notify($"Cannot get to {who} from here");
     }
