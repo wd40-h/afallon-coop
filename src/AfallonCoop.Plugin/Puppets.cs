@@ -74,6 +74,24 @@ internal static class Puppets
             if (p.Visible && p.Go != null) yield return (p.Id, p.Go.transform);
     }
 
+    /// <summary>
+    /// Players whose state puts them in this scene, whether or not their model is built yet: the smooth puppet
+    /// position when it is, else the last reported one. Gameplay proxies (shells) need only this, so a model that is
+    /// still loading (or failed to build) does not leave a player without a body to target or to stand near.
+    /// </summary>
+    public static IEnumerable<(byte id, Vector3 pos, Quaternion rot)> Present()
+    {
+        foreach (var p in All.Values)
+        {
+            var l = p.Motion.Latest;
+            if (l == null || !l.InWorld || l.SceneHash != _sceneHash) continue;
+            var pos = new Vector3(l.PosX, l.PosY, l.PosZ);
+            var rot = Quaternion.Euler(0f, l.RotY, 0f);
+            if (p.Visible && p.Go != null) { pos = p.Go.transform.position; rot = p.Go.transform.rotation; }
+            yield return (p.Id, pos, rot);
+        }
+    }
+
     private static readonly Dictionary<byte, Dictionary<int, Vital>> LastVitals = new();
 
     /// <summary>The remote player's last reported vitality stats (health, mana...), by stat id.</summary>

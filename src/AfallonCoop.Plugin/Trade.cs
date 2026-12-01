@@ -65,6 +65,19 @@ internal static class Trade
     private static readonly NetWriter W = new();
     private static readonly System.Random Rng = new();
 
+    /// <summary>
+    /// Distance to another player: their reported position (known even while their shell or model is being rebuilt),
+    /// else the shell's. Null when neither is known here (not in this scene, or left).
+    /// </summary>
+    private static float? DistanceTo(byte player)
+    {
+        var me = GameInfo.Player;
+        if (me == null) return null;
+        if (Puppets.TryGetPosition(player, out var pos)) return Vector3.Distance(pos, me.transform.position);
+        var shell = PlayerShells.Get(player);
+        return shell != null ? Vector3.Distance(shell.transform.position, me.transform.position) : null;
+    }
+
     private static TradePanel Panel { get { try { return TradePanel.Instance; } catch { return null; } } }
     private static RPGCurrency Currency => Panel?.tradeCurrency;
 
@@ -79,9 +92,11 @@ internal static class Trade
         if (s == null) return;
         if (_deal != null) { Hud.Notify("Already trading"); return; }
         var shell = PlayerShells.Get(player);
-        var me = GameInfo.Player;
         float max = Panel != null ? Panel.MaxOpenDistance : 5f;
-        if (shell == null || me == null || Vector3.Distance(shell.transform.position, me.transform.position) > max)
+        // The window opens on the shell, but the distance is decided by the player's reported position: a shell that
+        // is still being rebuilt must not make a player who is right here read as far away.
+        var distance = DistanceTo(player);
+        if (shell == null || distance == null || distance > max)
         {
             Hud.Notify("Too far away to trade");
             return;
@@ -593,9 +608,9 @@ internal static class Trade
         var p = Panel;
         if (d.Committing) return; // the exchange finishes even with the window closed
         if (p == null || !p.IsOpen()) { Cancel("window closed"); return; }
-        var shell = PlayerShells.Get(d.Other);
-        var me = GameInfo.Player;
-        if (shell == null || me == null || Vector3.Distance(shell.transform.position, me.transform.position) > KeepDistance) { Cancel("too far away"); return; }
+        var distance = DistanceTo(d.Other);
+        if (distance == null) { Cancel("the other player is not here"); return; }
+        if (distance > KeepDistance) { Cancel("too far away"); return; }
 
         var mine = new List<Item>();
         ReadMyOffer(d, mine, out int gold);

@@ -44,7 +44,9 @@ internal static class PlayerShells
         if (Dungeons.Place != _scene) { Clear(); _scene = Dungeons.Place; }
 
         var seen = Seen; seen.Clear();
-        foreach (var (id, tr) in Puppets.Visible())
+        // From the networked state, not the visible model: the shell is what the game targets and measures distance
+        // to (trade, aggro), and it must exist even while the player's model is still loading or failed to build.
+        foreach (var (id, pos, rot) in Puppets.Present())
         {
             seen.Add(id);
             var shell = Get(id);
@@ -52,10 +54,10 @@ internal static class PlayerShells
             {
                 if (RetryAt.TryGetValue(id, out var t) && Time.unscaledTime < t) continue;
                 RetryAt[id] = Time.unscaledTime + 3f;
-                shell = Spawn(id, tr);
+                shell = Spawn(id, pos, rot);
                 if (shell == null) continue;
             }
-            shell.transform.SetPositionAndRotation(tr.position, tr.rotation);
+            shell.transform.SetPositionAndRotation(pos, rot);
             // A dead player is a dead target here too: the game's AI drops dead targets (no death of the shell
             // itself: nothing is killed, nothing rewarded).
             ApplyPlayerStats(id, shell);
@@ -70,7 +72,7 @@ internal static class PlayerShells
     private static readonly HashSet<byte> Seen = new(); // reused per frame
     private static readonly List<byte> Gone = new();
 
-    private static MobCombatEntity Spawn(byte id, Transform at)
+    private static MobCombatEntity Spawn(byte id, Vector3 pos, Quaternion rot)
     {
         _template ??= FindTemplate();
         if (_template == null) return null;
@@ -83,7 +85,7 @@ internal static class PlayerShells
         npc.isInspectable = npc.isTradable = npc.isMerchant = npc.isQuestGiver = npc.isDialogue = false;
         CombatEntity e;
         _spawning = true;
-        try { e = CombatManager.Instance.GenerateNPCEntity(npc, false, false, null, at.position, at.rotation, null); }
+        try { e = CombatManager.Instance.GenerateNPCEntity(npc, false, false, null, pos, rot, null); }
         catch (Exception ex) { Plugin.L.LogWarning("Player shell: " + ex.Message); e = null; }
         finally { _spawning = false; }
         var m = e?.TryCast<MobCombatEntity>();
