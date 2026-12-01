@@ -5,6 +5,17 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.2:**
+  - Fixes: another player's health no longer sticks on an old value (vitals now ride every state sample and are
+    ignored when an out-of-order packet is), and a loot bag no longer loses its valuable items to a later kill that
+    dropped nothing.
+  - Fixes: trade no longer reports "too far away" until a relog when the other player's model is still loading or
+    being rebuilt; shells (the entity the game targets and measures distance to) now come from the networked state,
+    not from the visible model.
+  - Fixes: the dead can no longer be summoned or travelled to (or summon/travel themselves), which let a death in a
+    dungeon instance be skipped by teleporting to the corpse or past it.
+  - Other players now use the player marker on the map, minimap, radar and compass instead of the NPC template's icon
+    (hidden when there is no player marker to copy).
 - **0.16.7.1:**
   - Works with Afallon 0.16.7 again. The game now fills a world-bot zone one bot at a time (only the zone's owner
     picks and spawns them) instead of filling the whole zone at once, so the mod hooks that new step: only the zone's
