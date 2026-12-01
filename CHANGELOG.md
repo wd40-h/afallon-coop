@@ -5,6 +5,9 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.3:**
+  - Other players now appear on the big map too, with the player marker, using the game's own map icons. (The
+    minimap, radar and compass keep the player marker from 0.16.7.2.)
 - **0.16.7.2:**
   - Fixes: another player's health no longer sticks on an old value (vitals now ride every state sample and are
     ignored when an out-of-order packet is), and a loot bag no longer loses its valuable items to a later kill that

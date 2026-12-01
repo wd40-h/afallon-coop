@@ -17,7 +17,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "afallon.coop";
     public const string Name = "AfallonCoop";
-    public const string Version = "0.16.7.2";
+    public const string Version = "0.16.7.3";
 
     internal static ManualLogSource L;
     internal static string Dir;
