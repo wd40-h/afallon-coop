@@ -482,11 +482,28 @@ internal static class GroupLoot
     [HarmonyPatch]
     private static class Patches
     {
+        /// <summary>How many bags were on the ground before this call, so the postfix knows whether it made one.</summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(EconomyUtilities), nameof(EconomyUtilities.GenerateDroppedLoot))]
+        private static void BeforeGenerated(out int __state)
+        {
+            try { __state = LootBag.AllActiveBags?.Count ?? 0; } catch { __state = 0; }
+        }
+
         [HarmonyPostfix]
         [HarmonyPatch(typeof(EconomyUtilities), nameof(EconomyUtilities.GenerateDroppedLoot))]
-        private static void Generated(CombatEntity __1)
+        private static void Generated(CombatEntity __1, int __state)
         {
-            try { AfterLootGenerated(__1); } catch (Exception e) { Plugin.L.LogWarning("Group loot: " + e.Message); }
+            try
+            {
+                // A kill that dropped nothing makes no bag: the last active one is an older bag still on the ground.
+                // Taking its valuable items would empty it and roll them as this kill's, so only a bag this call
+                // actually created is this kill's.
+                int count = LootBag.AllActiveBags?.Count ?? 0;
+                if (count <= __state) return;
+                AfterLootGenerated(__1);
+            }
+            catch (Exception e) { Plugin.L.LogWarning("Group loot: " + e.Message); }
         }
 
         /// <summary>
