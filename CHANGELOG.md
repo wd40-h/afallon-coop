@@ -5,6 +5,10 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.1:**
+  - Works with Afallon 0.16.7 again. The game now fills a world-bot zone one bot at a time (only the zone's owner
+    picks and spawns them) instead of filling the whole zone at once, so the mod hooks that new step: only the zone's
+    owner picks bots from its pool, and the other machines neither spawn duplicates nor drain their own pools.
 - **0.16.3.1:**
   - A long session no longer keeps growing: a cast glow whose stop never arrived, entries for players, bots and group
     frames that left the scene, a finished session's loot and dungeon-finder state, and the bookkeeping of mobs this

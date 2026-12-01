@@ -1429,7 +1429,9 @@ internal static class MobSync
                 OwnedByPtr[c.E.Pointer] = new Owned { NetId = c.NetId, Spawner = key, Bot = c.Bot, Parent = c.Parent, E = c.E, Anim = c.Anim };
             }
             if (Spawners.TryGetValue(key, out var sp) && sp != null && sp.IsActive) sp.Initialize();
-            if (zone != null && zone.IsActive) AdventurerPopulationManager.Instance?.FillZone(zone);
+            // The game's population manager fills zones on its own now (a routine in FixedUpdate, a few spawns per
+            // second), so there is no per-zone fill call to make: adopting our mobs above already puts them in the
+            // zone's list, and the manager tops the zone up from there.
             Plugin.L.LogInfo($"Mob sync: now simulating spawner {key:x8}");
         }
         else
@@ -1887,10 +1889,20 @@ internal static class MobSync
             catch (Exception e) { Plugin.L.LogWarning("Mob sync spawn gate: " + e.Message); return true; }
         }
 
-        /// <summary>Only the zone's lease owner fills it with bots from its bot world (until the lease is known: nobody does).</summary>
+        /// <summary>
+        /// Only the zone's lease owner fills it with bots from its bot world (until the lease is known: nobody does).
+        /// The game fills zones through <c>SelectForZone</c> now (it picks the next adventurer from this machine's pool
+        /// for the zone, then <see cref="OnlyOwnerSpawnsBots"/> actually spawns it): picking nothing keeps a zone the
+        /// machine does not run from consuming its pool.
+        /// </summary>
         [HarmonyPrefix]
-        [HarmonyPatch(typeof(AdventurerPopulationManager), nameof(AdventurerPopulationManager.FillZone))]
-        private static bool OnlyOwnerFills(AdventurerSpawnZone __0) => MayFill(__0);
+        [HarmonyPatch(typeof(AdventurerPopulationManager), nameof(AdventurerPopulationManager.SelectForZone))]
+        private static bool OnlyOwnerFills(AdventurerSpawnZone __0, ref RPGNpc __result)
+        {
+            if (MayFill(__0)) return true;
+            __result = null;
+            return false;
+        }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(AdventurerPopulationManager), nameof(AdventurerPopulationManager.SpawnAdventurer))]
