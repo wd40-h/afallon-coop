@@ -77,35 +77,29 @@ internal static class PlayerSync
         };
         SampleAnimator(anim, m, now);
         ModelParts.FillActive(tr, m.ActiveParts);
-        FillVitals(m, now);
+        FillVitals(m);
         s.SendLocalState(m);
     }
 
     // ---- vitals: health for the group frames of the others ----
 
     private static List<int> _vitalStats;
-    private static readonly Dictionary<int, (float cur, float max)> SentVitals = new();
-    private static double _nextVitals;
 
-    private static void FillVitals(PlayerStateMsg m, double now)
+    private static void FillVitals(PlayerStateMsg m)
     {
         var me = GameInfo.Player;
         if (me == null) return;
-        // Only health: the game's group frames show nothing else (portrait, health, role).
+        // Only health: the game's group frames show nothing else (portrait, health, role). It goes in every sample
+        // (some 12 bytes): a lost or reordered state then costs one send interval, not up to a second of stale health.
         _vitalStats ??= new List<int> { GameDatabase.Instance.GetHealthStat().ID };
-        bool due = now >= _nextVitals, changed = false;
         foreach (var id in _vitalStats)
         {
             float cur, max;
             try { cur = CombatUtilities.GetCurrentStatValue(me, id); max = CombatUtilities.GetMaxStatValue(me, id); }
             catch { continue; }
             if (max <= 0) continue; // a stat this character does not use
-            if (!SentVitals.TryGetValue(id, out var was) || Mathf.Abs(was.cur - cur) > 0.5f || Mathf.Abs(was.max - max) > 0.5f) changed = true;
             m.Vitals.Add(new Vital(id, cur, max));
         }
-        if (!due && !changed) { m.Vitals.Clear(); return; }
-        _nextVitals = now + 1.0;
-        foreach (var v in m.Vitals) SentVitals[v.Stat] = (v.Current, v.Max);
     }
 
     private static readonly AnimatorSampler Sampler = new();

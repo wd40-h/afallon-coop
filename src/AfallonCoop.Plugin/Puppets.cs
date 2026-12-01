@@ -127,14 +127,16 @@ internal static class Puppets
 
     public static void OnState(PlayerStateMsg m, double now)
     {
+        if (!All.TryGetValue(m.Id, out var p)) All[m.Id] = p = new Puppet { Id = m.Id };
+        // Unreliable traffic can arrive out of order: a packet the motion layer rejects is older than what is shown,
+        // so its health and animation are stale too (health would bounce back and stick until the next sample).
+        if (!p.Motion.Add(m, now)) return;
         if (m.Vitals.Count > 0)
         {
             if (!LastVitals.TryGetValue(m.Id, out var v)) LastVitals[m.Id] = v = new Dictionary<int, Vital>();
             foreach (var x in m.Vitals) v[x.Stat] = x;
             VitalsHeard[m.Id] = Time.unscaledTime;
         }
-        if (!All.TryGetValue(m.Id, out var p)) All[m.Id] = p = new Puppet { Id = m.Id };
-        p.Motion.Add(m, now);
         p.AnimParams.Apply(m.Params, m.AnimKeyframe);
     }
 

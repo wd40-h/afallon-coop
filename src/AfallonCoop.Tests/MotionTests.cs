@@ -49,6 +49,17 @@ public class MotionTests
     }
 
     [Fact]
+    public void Add_reports_whether_the_sample_is_the_newest()
+    {
+        var rm = new RemoteMotion();
+        Assert.True(rm.Add(S(2, 1.0, 2), 1.05));
+        Assert.False(rm.Add(S(1, 0.9, 1), 1.06)); // late
+        Assert.False(rm.Add(S(2, 1.0, 2), 1.07)); // duplicate
+        Assert.True(rm.Add(S(3, 1.1, 3), 1.08));
+        Assert.Equal(2, rm.Count);
+    }
+
+    [Fact]
     public void Extrapolation_is_capped_then_holds()
     {
         var rm = new RemoteMotion { Delay = 0 };

@@ -43,13 +43,18 @@ public sealed class RemoteMotion
     public PlayerStateMsg Latest { get; private set; }
     public int Count => _samples.Count;
 
-    public void Add(PlayerStateMsg sample, double localNow)
+    /// <summary>
+    /// Adds a sample. False when it is older than (or a duplicate of) the newest one seen: its pose, animation and
+    /// vitals are stale and must not be applied (unreliable traffic can arrive out of order).
+    /// </summary>
+    public bool Add(PlayerStateMsg sample, double localNow)
     {
-        if (IsOldOrDuplicate(sample)) return;
+        if (IsOldOrDuplicate(sample)) return false;
         TrackClockOffset(localNow - sample.SenderTime);
         Latest = sample;
         _samples.Add(sample);
         if (_samples.Count > Capacity) _samples.RemoveAt(0);
+        return true;
     }
 
     /// <summary>
