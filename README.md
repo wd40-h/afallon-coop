@@ -92,8 +92,9 @@ dotnet test src/AfallonCoop.Tests
 Runs the tests of the network core (sessions, groups, ownership of mobs, passwords, bans...). They need no game.
 
 ### Make a release archive
-1. Raise the version in both places: `Version` in `src/AfallonCoop.Plugin/Plugin.cs` and `<Version>` in
-   `src/AfallonCoop.Plugin/AfallonCoop.Plugin.csproj`. Players with different versions cannot play together.
+1. Versions follow the game's: `<game version>.<mod patch>` (`0.16.7.1` is the first mod release for Afallon 0.16.7,
+   `0.16.7.2` the second). Raise it in both places: `Version` in `src/AfallonCoop.Plugin/Plugin.cs` and `<Version>`
+   in `src/AfallonCoop.Plugin/AfallonCoop.Plugin.csproj`. Players with different versions cannot play together.
 2. Build the archive:
    ```
    dotnet build src/AfallonCoop.Plugin -c Release -p:Package=true -p:Deploy=false

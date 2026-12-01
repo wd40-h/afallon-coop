@@ -2,7 +2,10 @@
 
 All notable changes to the mod, newest first. Everyone needs the same version to play together.
 
-- **0.8.0:**
+Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
+0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
+
+- **0.16.3.1:**
   - A long session no longer keeps growing: a cast glow whose stop never arrived, entries for players, bots and group
     frames that left the scene, a finished session's loot and dungeon-finder state, and the bookkeeping of mobs this
     machine no longer runs are dropped when they are no longer needed.
