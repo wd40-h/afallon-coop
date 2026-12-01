@@ -348,6 +348,7 @@ internal static class CoopManager
         VisualMirror.Clear();
         MobSync.Reset();
         PlayerShells.Clear();
+        MapMarkers.Clear();
         ShellStats.Reset();
         Dungeons.Reset();
         WorldClock.Reset();
@@ -476,6 +477,7 @@ internal static class CoopManager
         Prof.Run("mirror.late", VisualMirror.LateUpdate);
         Prof.Run("mobs.late", () => MobSync.LateUpdate(Now));
         Prof.Run("shells", PlayerShells.LateUpdate);
+        Prof.Run("map markers", MapMarkers.Update);
         Prof.Run("riders", PlayerActions.LateUpdate);
         Prof.Run("flights.late", FlightVisual.LateUpdate);
         Prof.Run("hud.labels", Hud.LateUpdate);
