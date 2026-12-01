@@ -41,6 +41,14 @@ internal static class Dungeons
 
     public static bool InDungeon { get { var p = Place; int i = p.IndexOf('#'); return i >= 0 && string.CompareOrdinal(p, i + 1, "bg", 0, 2) != 0; } } // a battleground's match is no dungeon
 
+    /// <summary>A place (<see cref="Place"/>) that is an instance: a dungeon, a battleground's match or a challenge scene.</summary>
+    public static bool IsInstancePlace(string place)
+    {
+        if (string.IsNullOrEmpty(place)) return false;
+        if (place.IndexOf('#') >= 0) return true; // scene#instance
+        return IsDungeonScene(place); // a dungeon/challenge scene not composed with its instance yet
+    }
+
     private static void Enter(string scene)
     {
         _scene = scene;

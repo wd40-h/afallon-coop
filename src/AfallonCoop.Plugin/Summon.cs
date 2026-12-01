@@ -37,6 +37,18 @@ internal static class Summon
         return true;
     }
 
+    /// <summary>
+    /// A dungeon, battleground or challenge/event is an instance. Teleporting into one would skip its timer, waves,
+    /// boss or death rules, so a player who died and came back could rejoin a living member and still complete a timed
+    /// event. Open-world travel is fine.
+    /// </summary>
+    private static bool InstanceAllows(string place, string subject, out string why)
+    {
+        if (!Dungeons.IsInstancePlace(place)) { why = null; return true; }
+        why = $"{subject} inside a dungeon or event";
+        return false;
+    }
+
     private static void Header(byte op, byte to) { W.Reset(); W.U8(Kind); W.U8(op); W.U8(to); }
 
     private static void WriteHere()
@@ -50,7 +62,8 @@ internal static class Summon
     public static void SummonPlayer(byte player)
     {
         if (!InMyGroup(player) || GameInfo.Player == null) return;
-        if (!CanTeleport(player, out var why)) { Hud.Notify("Cannot summon: " + why); return; }
+        if (!CanTeleport(player, out var why) || !InstanceAllows(Dungeons.Place, "you are", out why))
+        { Hud.Notify("Cannot summon: " + why); return; }
         Header(OpSummon, player); WriteHere();
         CoopManager.Session.SendWorld(W.Span);
         Hud.Notify($"Summoning {Groups.Name(player)}...");
@@ -60,7 +73,10 @@ internal static class Summon
     public static void TravelTo(byte player)
     {
         if (!InMyGroup(player)) return;
-        if (!CanTeleport(player, out var why)) { Hud.Notify("Cannot travel: " + why); return; }
+        var s = CoopManager.Session;
+        string place = s != null && s.Players.TryGetValue(player, out var info) ? info.Scene : "";
+        if (!CanTeleport(player, out var why) || !InstanceAllows(place, $"{Groups.Name(player)} is", out why))
+        { Hud.Notify("Cannot travel: " + why); return; }
         Header(OpWhere, player);
         CoopManager.Session.SendWorld(W.Span);
         _travel = (player, Time.unscaledTime);
@@ -80,7 +96,8 @@ internal static class Summon
             {
                 string place = r.Str();
                 var pos = new Vector3(r.F32(), r.F32(), r.F32());
-                if (!CanTeleport(from, out var why)) { Hud.Notify("Cannot be summoned: " + why); return; }
+                if (!CanTeleport(from, out var why) || !InstanceAllows(place, $"{Groups.Name(from)} is", out why))
+                { Hud.Notify("Cannot be summoned: " + why); return; }
                 string who = Groups.Name(from);
                 _pending = (from, place, pos, who);
                 Groups.Ask($"{who} summons you. Go there?", () => Go(from, place, pos, who), () => Hud.Notify($"You declined {who}'s summon"));
@@ -118,7 +135,8 @@ internal static class Summon
         _pending = null;
         if (string.IsNullOrEmpty(place)) { Hud.Notify($"{who} is not in the world"); return; }
         // The state can have changed since the request: the dead do not move and are not a destination.
-        if (!CanTeleport(other, out var why)) { Hud.Notify("Cannot travel: " + why); return; }
+        if (!CanTeleport(other, out var why) || !InstanceAllows(place, $"{Groups.Name(other)} is", out why))
+        { Hud.Notify("Cannot travel: " + why); return; }
         Plugin.L.LogInfo($"Summon: to {who} at '{place}' {pos}");
         if (!Dungeons.GoTo(place, pos)) Hud.Notify($"Cannot get to {who} from here");
     }
