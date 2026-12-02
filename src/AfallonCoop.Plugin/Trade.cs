@@ -24,7 +24,7 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Trade
 {
-    public const byte Kind = 16;
+    public const byte Kind = (byte)WorldKind.Trade;
     private const byte OpRequest = 1, OpAnswer = 2, OpOffer = 3, OpAccept = 4, OpCancel = 5, OpEscrowed = 6, OpDeliver = 7, OpRefund = 8;
     private const float KeepDistance = 10f; // opened within the game's trade distance (5 m); closed beyond this
     private const float RequestTimeout = 30f;
@@ -62,7 +62,7 @@ internal static class Trade
     private static readonly Dictionary<uint, Commit> Commits = new();
     private static readonly Dictionary<uint, float> Refunded = new(); // a side that takes its offer out later gets it back too
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static readonly System.Random Rng = new();
 
     /// <summary>
@@ -81,7 +81,7 @@ internal static class Trade
     private static TradePanel Panel { get { try { return TradePanel.Instance; } catch { return null; } } }
     private static RPGCurrency Currency => Panel?.tradeCurrency;
 
-    private static void Header(byte op, uint id, byte to) { W.Reset(); W.U8(Kind); W.U8(op); W.U32(id); W.U8(to); }
+    private static void Header(byte op, uint id, byte to) { Writer.Reset(); Writer.U8(Kind); Writer.U8(op); Writer.U32(id); Writer.U8(to); }
 
     // ---------------- asking ----------------
 
@@ -105,7 +105,7 @@ internal static class Trade
         _askedOf = player;
         _askedAt = Time.unscaledTime;
         Header(OpRequest, _asked, player);
-        s.SendWorld(W.Span);
+        s.SendWorld(Writer.Span);
         Hud.Notify($"Trade request sent to {Groups.Name(player)}");
     }
 
@@ -113,10 +113,10 @@ internal static class Trade
     {
         var s = CoopManager.Session;
         bool blocked = false;
-        try { blocked = GameplaySettings.BlockTrades; } catch { }
+        try { blocked = GameplaySettings.BlockTrades; } catch { /* no trade setting */ }
         if (_deal != null || blocked)
         {
-            Header(OpAnswer, id, from); W.U8(0); s.SendWorld(W.Span);
+            Header(OpAnswer, id, from); Writer.U8(0); s.SendWorld(Writer.Span);
             return;
         }
         _incoming = (id, from);
@@ -130,8 +130,8 @@ internal static class Trade
     {
         if (_incoming is not { } inc) return "no request";
         _incoming = null;
-        Header(OpAnswer, inc.id, inc.from); W.U8((byte)(yes ? 1 : 0));
-        CoopManager.Session?.SendWorld(W.Span);
+        Header(OpAnswer, inc.id, inc.from); Writer.U8((byte)(yes ? 1 : 0));
+        CoopManager.Session?.SendWorld(Writer.Span);
         if (yes) Open(inc.id, inc.from);
         return yes ? "accepted" : "declined";
     }
@@ -160,9 +160,9 @@ internal static class Trade
             _deal = new Deal { Id = id, Other = other };
             panel.Open(shell);
             Restyle();
-            Plugin.L.LogInfo($"Trade {id:x8} with #{other} open");
+            Plugin.ModLog.LogInfo($"Trade {id:x8} with #{other} open");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Trade open: " + e.Message); _deal = null; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Trade open: " + e.Message); _deal = null; }
     }
 
     /// <summary>A player trade has no adventurer bag and no fairness: hidden; the other player's gold is theirs to type.</summary>
@@ -189,7 +189,7 @@ internal static class Trade
             }
             if (p.acceptButton != null) p.acceptButton.interactable = !_deal.Committing;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Trade window: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Trade window: " + e.Message); }
 
         static void panelSet(GameObject go, bool on) { if (go != null && go.activeSelf != on) go.SetActive(on); }
     }
@@ -240,7 +240,7 @@ internal static class Trade
             if (label != null && _acceptLabel != null) label.text = _acceptLabel;
             if (p.acceptButton != null) p.acceptButton.interactable = true;
         }
-        catch { }
+        catch { /* the panel is closing */ }
     }
 
     private static void Close()
@@ -250,9 +250,9 @@ internal static class Trade
         _deal = null;
         ItemData.DropTemps("trade");
         // emptied, not null: the game's saving and companion bookkeeping read every entity's bag (null throws there)
-        if (d != null) { var shell = PlayerShells.Get(d.Other); if (shell != null) try { shell.adventurerInventory = new Il2CppSystem.Collections.Generic.List<MobCombatEntity.AdventurerInventorySlot>(); } catch { } }
+        if (d != null) { var shell = PlayerShells.Get(d.Other); if (shell != null) try { shell.adventurerInventory = new Il2CppSystem.Collections.Generic.List<MobCombatEntity.AdventurerInventorySlot>(); } catch (Exception exception) { Safe.Warn("Trade shell bag", exception); } }
         RestoreLook();
-        try { if (p != null && p.IsOpen()) p.Hide(); } catch { }
+        try { if (p != null && p.IsOpen()) p.Hide(); } catch { /* the panel may already be closed */ }
     }
 
     /// <summary>Stop the trade before the exchange (window closed, too far, the other left): both windows close.</summary>
@@ -261,10 +261,10 @@ internal static class Trade
         var d = _deal;
         if (d == null || d.Committing) return;
         Header(OpCancel, d.Id, d.Other);
-        CoopManager.Session?.SendWorld(W.Span);
+        CoopManager.Session?.SendWorld(Writer.Span);
         Close();
         Hud.Notify("Trade cancelled" + (why != null ? ": " + why : ""));
-        Plugin.L.LogInfo($"Trade {d.Id:x8} cancelled ({why})");
+        Plugin.ModLog.LogInfo($"Trade {d.Id:x8} cancelled ({why})");
     }
 
     // ---------------- offers ----------------
@@ -298,13 +298,13 @@ internal static class Trade
     private static void SendOffer(Deal d)
     {
         Header(OpOffer, d.Id, d.Other);
-        W.I32(d.MyGold); W.U8((byte)Math.Min(d.Mine.Count, 255));
+        Writer.I32(d.MyGold); Writer.U8((byte)Math.Min(d.Mine.Count, 255));
         for (int i = 0; i < d.Mine.Count && i < 255; i++)
         {
-            W.I32(d.Mine[i].Id); W.I32(d.Mine[i].Count);
-            W.Blob(d.Mine[i].DataId >= 0 ? ItemData.Write(d.Mine[i].DataId) ?? Array.Empty<byte>() : Array.Empty<byte>()); // shown there as it is
+            Writer.I32(d.Mine[i].Id); Writer.I32(d.Mine[i].Count);
+            Writer.Blob(d.Mine[i].DataId >= 0 ? ItemData.Write(d.Mine[i].DataId) ?? Array.Empty<byte>() : Array.Empty<byte>()); // shown there as it is
         }
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnOffer(Deal d, ref NetReader r)
@@ -346,7 +346,7 @@ internal static class Trade
             p.adventurerOfferedGoldInput?.SetTextWithoutNotify(d.TheirGold > 0 ? d.TheirGold.ToString() : "");
             p.Recalculate();
         }
-        catch (Exception e) { Plugin.L.LogWarning("Trade offer: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Trade offer: " + e.Message); }
         finally { _rebuilding = false; }
     }
 
@@ -358,8 +358,8 @@ internal static class Trade
         var d = _deal;
         if (d == null || d.Committing || d.MineReady) return;
         d.MineReady = true;
-        Header(OpAccept, d.Id, d.Other); W.U8((byte)(d.MineReady ? 1 : 0)); W.I32(PairHash(d));
-        CoopManager.Session.SendWorld(W.Span);
+        Header(OpAccept, d.Id, d.Other); Writer.U8((byte)(d.MineReady ? 1 : 0)); Writer.I32(PairHash(d));
+        CoopManager.Session.SendWorld(Writer.Span);
         Restyle();
         TryCommit(d);
     }
@@ -417,17 +417,17 @@ internal static class Trade
                 if (d.MyGold > 0) { inv.RemoveCurrency(cur.ID, d.MyGold); d.EscrowGold = d.MyGold; }
             }
         }
-        catch (Exception e) { fail = "error"; Plugin.L.LogWarning("Trade escrow: " + e); }
+        catch (Exception e) { fail = "error"; Plugin.ModLog.LogWarning("Trade escrow: " + e); }
 
         Header(OpEscrowed, d.Id, d.Other);
-        W.U8((byte)(fail == null ? 1 : 0));
+        Writer.U8((byte)(fail == null ? 1 : 0));
         if (fail == null)
         {
-            W.I32(d.EscrowGold); W.U8((byte)d.Escrow.Count);
-            foreach (var i in d.Escrow) { W.I32(i.Id); W.I32(i.Count); W.Blob(i.Data ?? Array.Empty<byte>()); }
+            Writer.I32(d.EscrowGold); Writer.U8((byte)d.Escrow.Count);
+            foreach (var i in d.Escrow) { Writer.I32(i.Id); Writer.I32(i.Count); Writer.Blob(i.Data ?? Array.Empty<byte>()); }
         }
-        CoopManager.Session.SendWorld(W.Span);
-        Plugin.L.LogInfo($"Trade {d.Id:x8}: escrow {(fail == null ? "ok" : "failed: " + fail)}");
+        CoopManager.Session.SendWorld(Writer.Span);
+        Plugin.ModLog.LogInfo($"Trade {d.Id:x8}: escrow {(fail == null ? "ok" : "failed: " + fail)}");
         if (fail != null) Hud.Notify("Trade failed: " + fail);
         if (CoopManager.Session.IsHost) Coordinate(d.Id, CoopManager.Session.LocalId, d.Other, fail == null);
     }
@@ -462,8 +462,8 @@ internal static class Trade
     private static void Decline(Deal d)
     {
         d.Committing = true; // nothing of mine is out: a refund just closes the window
-        Header(OpEscrowed, d.Id, d.Other); W.U8(0);
-        CoopManager.Session.SendWorld(W.Span);
+        Header(OpEscrowed, d.Id, d.Other); Writer.U8(0);
+        CoopManager.Session.SendWorld(Writer.Span);
         if (CoopManager.Session.IsHost) Coordinate(d.Id, CoopManager.Session.LocalId, d.Other, false);
     }
 
@@ -485,8 +485,8 @@ internal static class Trade
         Commits.Remove(id);
         if (op == OpRefund) Refunded[id] = Time.unscaledTime;
         Header(op, id, 255);
-        CoopManager.Session.SendWorld(W.Span);
-        Plugin.L.LogInfo($"Trade {id:x8}: {(op == OpDeliver ? "deliver" : "refund")}");
+        CoopManager.Session.SendWorld(Writer.Span);
+        Plugin.ModLog.LogInfo($"Trade {id:x8}: {(op == OpDeliver ? "deliver" : "refund")}");
         OnFinish(id, op); // the host's own side
     }
 
@@ -521,8 +521,8 @@ internal static class Trade
     private static void Chat(string text)
     {
         try { UIEvents.Instance?.OnShowChatTextMessage(text); }
-        catch (Exception e) { Plugin.L.LogWarning("Trade chat: " + e.Message); }
-        Plugin.L.LogInfo("Trade chat: " + text);
+        catch (Exception e) { Plugin.ModLog.LogWarning("Trade chat: " + e.Message); }
+        Plugin.ModLog.LogInfo("Trade chat: " + text);
     }
 
     /// <summary>An offer in the game's own words (TradePanel.BuildOfferDescription: items with counts, gold).</summary>
@@ -540,7 +540,7 @@ internal static class Trade
                 if (!string.IsNullOrEmpty(text)) return text;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Trade describe: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Trade describe: " + e.Message); }
         return (items == null || items.Count == 0) && gold <= 0 ? "nothing" : $"{items?.Count ?? 0} item(s), {Math.Max(gold, 0)} gold";
     }
 
@@ -557,7 +557,7 @@ internal static class Trade
             }
             RPGBuilderUtilities.HandleItemLooting(i.Id, dataId, i.Count, false, false);
         }
-        catch (Exception e) { Plugin.L.LogWarning($"Trade give #{i.Id}: {e.Message}"); }
+        catch (Exception e) { Plugin.ModLog.LogWarning($"Trade give #{i.Id}: {e.Message}"); }
     }
 
     /// <summary>Host: a player left during an exchange: the other side gets its offer back.</summary>
@@ -595,7 +595,7 @@ internal static class Trade
         List<uint> stuck = null, old = null;
         foreach (var kv in Commits) if (now - kv.Value.At > CommitTimeout) (stuck ??= new()).Add(kv.Key);
         foreach (var kv in Refunded) if (now - kv.Value > RefundedKeep) (old ??= new()).Add(kv.Key);
-        if (stuck != null) foreach (var id in stuck) { Plugin.L.LogWarning($"Trade {id:x8}: no answer, refund"); Finish(id, OpRefund); }
+        if (stuck != null) foreach (var id in stuck) { Plugin.ModLog.LogWarning($"Trade {id:x8}: no answer, refund"); Finish(id, OpRefund); }
         if (old != null) foreach (var id in old) Refunded.Remove(id);
     }
 
@@ -659,8 +659,8 @@ internal static class Trade
                         else
                         {
                             // they left before taking theirs out: mine comes back through the host
-                            Header(OpEscrowed, d.Id, d.Other); W.U8(0);
-                            CoopManager.Session.SendWorld(W.Span);
+                            Header(OpEscrowed, d.Id, d.Other); Writer.U8(0);
+                            CoopManager.Session.SendWorld(Writer.Span);
                             if (CoopManager.Session.IsHost) Coordinate(d.Id, CoopManager.Session.LocalId, d.Other, false);
                         }
                         break;
@@ -744,7 +744,7 @@ internal static class Trade
                 __instance.Hide();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Trade menu: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Trade menu: " + e.Message); return true; }
         }
 
         /// <summary>"Trade" in the interaction menu (F) on a player's shell: ask the player.</summary>
@@ -759,7 +759,7 @@ internal static class Trade
                 __instance.Hide();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Trade interaction: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Trade interaction: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -782,7 +782,7 @@ internal static class Trade
                 option.Type = trade;
                 slots?.Add(option);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Trade option: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Trade option: " + e.Message); }
         }
 
         /// <summary>In a player trade "Accept" marks me ready; the exchange runs when both are.</summary>
@@ -791,7 +791,7 @@ internal static class Trade
         private static bool Accept()
         {
             if (_deal == null) return true;
-            try { SetReady(); } catch (Exception e) { Plugin.L.LogWarning("Trade accept: " + e.Message); }
+            try { SetReady(); } catch (Exception e) { Plugin.ModLog.LogWarning("Trade accept: " + e.Message); }
             return false;
         }
 
@@ -907,7 +907,7 @@ internal static class ItemData
             list.Add(id);
             return id;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Item data: " + e.Message); return -1; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Item data: " + e.Message); return -1; }
     }
 
     /// <summary>Remove the entries made for one display (and their rolled stats) from the character's data.</summary>
@@ -930,7 +930,7 @@ internal static class ItemData
                     break;
                 }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Item data drop: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Item data drop: " + e.Message); }
         list.Clear();
         Temps.Remove(owner); // the key is per display ("roll<id>"): keeping it grows the map for the whole session
     }

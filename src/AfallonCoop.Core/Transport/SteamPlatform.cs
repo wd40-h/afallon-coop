@@ -23,14 +23,14 @@ public static class SteamPlatform
     public static CSteamID CurrentLobby { get; private set; } = CSteamID.Nil;
 
     /// <summary>A friend accepted an invite / clicked "Join game", or we entered a friend's lobby. Arg = host SteamID.</summary>
-    public static event Action<CSteamID> JoinHostRequested;
-    public static event Action<string> Log;
+    public static event Action<CSteamID>? JoinHostRequested;
+    public static event Action<string>? Log;
 
-    private static Callback<GameLobbyJoinRequested_t> _lobbyJoinReq;
-    private static Callback<GameRichPresenceJoinRequested_t> _rpJoinReq;
-    private static Callback<LobbyEnter_t> _lobbyEnter;
-    private static CallResult<LobbyCreated_t> _lobbyCreated;
-    private static Action<bool, string> _createDone;
+    private static Callback<GameLobbyJoinRequested_t>? _lobbyJoinReq;
+    private static Callback<GameRichPresenceJoinRequested_t>? _rpJoinReq;
+    private static Callback<LobbyEnter_t>? _lobbyEnter;
+    private static CallResult<LobbyCreated_t>? _lobbyCreated;
+    private static Action<bool, string>? _createDone;
 
     public static bool Init(uint appIdIfNotLaunchedBySteam)
     {
@@ -101,7 +101,7 @@ public static class SteamPlatform
             done(created, info);
         };
         var call = SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, Protocol.ProtocolInfo.MaxPlayers);
-        _lobbyCreated.Set(call);
+        _lobbyCreated!.Set(call);
     }
 
     private static void PublishLobby(string hostName, string modVersion)

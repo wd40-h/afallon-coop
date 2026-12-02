@@ -22,11 +22,11 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Mail
 {
-    public const byte Kind = 37;
+    public const byte Kind = (byte)WorldKind.Mail;
     private const byte OpSend = 1;
     private const int Slots = 8;
     private const char BodyMark = '\u001f'; // subject | body, in the delivery's one text field
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private static AuctionMarket Market { get { try { return MailboxService.CurrentMarket ?? AuctionHouseService.Instance?.Market; } catch { return null; } } }
     private static string MyName => GameInfo.Character?.CharacterName ?? "";
@@ -127,9 +127,9 @@ internal static class Mail
         if (s.IsHost) AuctionSync.HostMail(key, items, gold, text);
         else
         {
-            W.Reset(); W.U8(Kind); W.U8(OpSend); W.Str(key); W.I64(gold); W.Str(text); W.U8((byte)items.Count);
-            foreach (var (item, count, data) in items) { W.I32(item); W.I32(count); W.Blob(data ?? Array.Empty<byte>()); }
-            s.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpSend); Writer.Str(key); Writer.I64(gold); Writer.Str(text); Writer.U8((byte)items.Count);
+            foreach (var (item, count, data) in items) { Writer.I32(item); Writer.I32(count); Writer.Blob(data ?? Array.Empty<byte>()); }
+            s.SendWorld(Writer.Span);
         }
         Attached.Clear();
         Hud.Notify($"Letter sent to {To[to].name.Replace(" (offline)", "")}");
@@ -145,7 +145,7 @@ internal static class Mail
         for (int i = 0; i < n; i++) { int item = r.I32(), count = r.I32(); items.Add((item, count, r.Blob())); }
         if (CoopManager.Session?.IsHost != true) return;
         AuctionSync.HostMail(key, items, gold, text);
-        Plugin.L.LogInfo($"Mail: {Groups.Name(from)} sends a letter ({n} items, gold {gold})");
+        Plugin.ModLog.LogInfo($"Mail: {Groups.Name(from)} sends a letter ({n} items, gold {gold})");
     }
 
     /// <summary>A letter came into my mailbox: say so, as the auction's mail is not shouted either but a letter from a friend is news.</summary>
@@ -458,7 +458,7 @@ internal static class Mail
     {
         if (i >= Attached.Count) return;
         Attached.RemoveAt(i);
-        try { BLINK.RPGBuilder.UI.ItemTooltip.Instance?.Hide(); } catch { }
+        try { BLINK.RPGBuilder.UI.ItemTooltip.Instance?.Hide(); } catch { /* no tooltip is showing */ }
         RefreshSlots();
     }
 
@@ -478,7 +478,7 @@ internal static class Mail
             for (int i = 0; i < InboxParts.Count && i < InboxWasActive.Count; i++) if (InboxParts[i] != null) InboxParts[i].SetActive(InboxWasActive[i]);
         }
         SetTabs(false);
-        try { _panel.Refresh(); } catch { }
+        try { _panel.Refresh(); } catch { /* the window was closed */ }
     }
 
     private static void ShowSend()
@@ -610,7 +610,7 @@ internal static class Mail
                 if (_sendTab != null) _sendTab.gameObject.SetActive(coop);
                 if (SendOpen) ShowInbox(); else SetTabs(false);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Mail window: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mail window: " + e.Message); }
         }
 
         /// <summary>The window's own refresh brings the inbox's parts back: not while the letter is being written.</summary>
@@ -618,14 +618,14 @@ internal static class Mail
         [HarmonyPatch(typeof(MailboxPanel), nameof(MailboxPanel.Refresh))]
         private static void Refreshed(MailboxPanel __instance)
         {
-            try { LetterSender(__instance); } catch { }
+            try { LetterSender(__instance); } catch { /* the sender label redraws on its own */ }
             if (!SendOpen) return;
             foreach (var g in InboxParts) if (g != null && g.activeSelf) g.SetActive(false);
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(MailboxPanel), nameof(MailboxPanel.SelectMail))]
-        private static void Selected(MailboxPanel __instance) { try { LetterSender(__instance); } catch { } }
+        private static void Selected(MailboxPanel __instance) { try { LetterSender(__instance); } catch { /* the sender label redraws on its own */ } }
 
         private static void LetterSender(MailboxPanel p)
         {
@@ -640,7 +640,7 @@ internal static class Mail
         [HarmonyPatch(typeof(MailboxRow), nameof(MailboxRow.Bind))]
         private static void RowSender(MailboxRow __instance, AuctionDelivery __0)
         {
-            try { if (Parse(__0) is { } l && __instance.Sender != null) __instance.Sender.text = Rename(__instance.Sender.text, l.from); } catch { }
+            try { if (Parse(__0) is { } l && __instance.Sender != null) __instance.Sender.text = Rename(__instance.Sender.text, l.from); } catch { /* the letter is not ours */ }
         }
 
         /// <summary>A player's letter: its subject as written.</summary>
@@ -670,7 +670,7 @@ internal static class Mail
                 __instance.ClearDraggedSlot();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Mail drop: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mail drop: " + e.Message); return true; }
         }
 
         /// <summary>Right-click in the bags while writing a letter: onto the letter (as in WoW), not used.</summary>
@@ -679,7 +679,7 @@ internal static class Mail
         private static bool RightClickOntoLetter(ItemSlotHolder __instance, PointerEventData __0)
         {
             if (!SendOpen || __0 == null || __0.button != PointerEventData.InputButton.Right) return true;
-            try { AttachFrom(__instance); } catch (Exception e) { Plugin.L.LogWarning("Mail attach: " + e.Message); }
+            try { AttachFrom(__instance); } catch (Exception e) { Plugin.ModLog.LogWarning("Mail attach: " + e.Message); }
             return false;
         }
     }

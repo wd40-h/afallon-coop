@@ -5,6 +5,11 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.5:**
+  - Internal cleanups only: nothing about how the game plays or what is saved changes. World message routing and the
+    module lifecycle are now centralized, faults that used to be swallowed are logged instead, and the code was
+    tidied up (read-only player list, Steam started only where it is used, smaller methods, shared conventions and
+    analyzers).
 - **0.16.7.4:**
   - Summon and Travel to now refuse when the destination player is inside a dungeon, battleground or challenge/event
     instance. This closes the remaining death shortcut: a player who died and came back could otherwise teleport to a

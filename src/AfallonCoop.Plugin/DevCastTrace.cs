@@ -33,8 +33,8 @@ internal static class DevCastTrace
         string name;
         try { name = e.GetNPCData()?.entryName ?? e.name; } catch { name = e.name; }
         string target = "-";
-        try { var t = e.GetCurrentTargetCasted(); if (t != null) target = t.name; } catch { }
-        Plugin.L.LogInfo($"Cast {Time.time:0.00} '{name}' {what} target='{target}' copy={MobSync.IsCopy(e)}");
+        try { var t = e.GetCurrentTargetCasted(); if (t != null) target = t.name; } catch { /* dev: no cast target */ }
+        Plugin.ModLog.LogInfo($"Cast {Time.time:0.00} '{name}' {what} target='{target}' copy={MobSync.IsCopy(e)}");
     }
 
     public static void Install(Harmony h) => h.PatchAll(typeof(Patches));

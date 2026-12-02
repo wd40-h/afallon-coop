@@ -16,7 +16,7 @@ internal static class ChatBridge
     public static void Install(Harmony h)
     {
         h.PatchAll(typeof(SendPatch));
-        Plugin.L.LogInfo("Chat bridge installed");
+        Plugin.ModLog.LogInfo("Chat bridge installed");
     }
 
     [HarmonyPatch(typeof(PlayerChatInput), nameof(PlayerChatInput.TrySendMessage))]
@@ -30,7 +30,7 @@ internal static class ChatBridge
                 var text = PlayerChatInput.NormalizeMessage(value);
                 if (!string.IsNullOrWhiteSpace(text)) CoopManager.Session.SendChat(text);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Chat send failed: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Chat send failed: " + e.Message); }
         }
     }
 
@@ -48,7 +48,7 @@ internal static class ChatBridge
                 return;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Chat display failed: " + e.Message); _panel = null; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Chat display failed: " + e.Message); _panel = null; }
         Hud.Notify($"{name}: {text}"); // main menu or no chat panel: show in the co-op feed
     }
 }

@@ -26,13 +26,13 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class GroupLoot
 {
-    public const byte Kind = 20;
+    public const byte Kind = (byte)WorldKind.GroupLoot;
     private const byte OpFound = 1, OpStart = 2, OpChoice = 3, OpResult = 4, OpSettings = 5;
     private const byte Pass = 0, Need = 1, Greed = 2;
     private const string MinRarity = "Rare"; // and the ones after it in the game's rarity order
     private const float HostGrace = 8f;       // after the roll timer, missing answers count as passes
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static readonly System.Random Rng = new();
 
     private static CompanionLootManager Loot { get { try { return CompanionLootManager.Instance; } catch { return null; } } }
@@ -55,14 +55,14 @@ internal static class GroupLoot
     public static List<string> Rarities()
     {
         var list = new List<string>();
-        try { var order = GameDatabase.Instance.GetEconomySettings().itemRarityList; if (order != null) foreach (var r in order) list.Add(r.ToString()); } catch { }
+        try { var order = GameDatabase.Instance.GetEconomySettings().itemRarityList; if (order != null) foreach (var r in order) list.Add(r.ToString()); } catch { /* no economy settings */ }
         return list;
     }
 
     /// <summary>Rarity colours as the game shows them, by the same order.</summary>
     public static Color RarityColor(int index)
     {
-        try { var c = GameDatabase.Instance.GetEconomySettings().itemRarityColorsList; if (c != null && index < c.Count) return c[index]; } catch { }
+        try { var c = GameDatabase.Instance.GetEconomySettings().itemRarityColorsList; if (c != null && index < c.Count) return c[index]; } catch { /* no rarity colours */ }
         return Color.white;
     }
 
@@ -91,7 +91,7 @@ internal static class GroupLoot
         var g = s?.MyGroup;
         if (g == null || g.Leader != s.LocalId) return;
         int mask = MyMask() ^ (1 << rarity);
-        W.Reset(); W.U8(Kind); W.U8(OpSettings); W.U8(g.Id); W.I32(mask);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpSettings); Writer.U8(g.Id); Writer.I32(mask);
         Send(ProtocolInfo.HostId);
     }
 
@@ -107,9 +107,9 @@ internal static class GroupLoot
                 var g = s.GroupOf(from);
                 if (g == null || g.Id != group || g.Leader != from) return;
                 Masks[group] = mask;
-                W.Reset(); W.U8(Kind); W.U8(OpSettings); W.U8(group); W.I32(mask);
+                Writer.Reset(); Writer.U8(Kind); Writer.U8(OpSettings); Writer.U8(group); Writer.I32(mask);
                 _relaying = true;
-                try { s.SendWorld(W.Span); } finally { _relaying = false; }
+                try { s.SendWorld(Writer.Span); } finally { _relaying = false; }
                 GroupPanel.Refresh();
             }
             return;
@@ -162,26 +162,26 @@ internal static class GroupLoot
         }
         if (found.Count == 0) return;
         bag.CheckLootState();
-        W.Reset(); W.U8(Kind); W.U8(OpFound); W.U32(mobKey); W.U8((byte)found.Count);
-        foreach (var f in found) { W.I32(f.id); W.I32(f.count); W.Blob(f.data ?? Array.Empty<byte>()); }
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFound); Writer.U32(mobKey); Writer.U8((byte)found.Count);
+        foreach (var f in found) { Writer.I32(f.id); Writer.I32(f.count); Writer.Blob(f.data ?? Array.Empty<byte>()); }
         Send(ProtocolInfo.HostId);
-        Plugin.L.LogInfo($"Group loot: {found.Count} valuable item(s) from mob {mobKey:x8} for the group");
+        Plugin.ModLog.LogInfo($"Group loot: {found.Count} valuable item(s) from mob {mobKey:x8} for the group");
     }
 
     private static void Send(byte toHost)
     {
         var s = CoopManager.Session;
         if (s == null) return;
-        if (s.IsHost && toHost == s.LocalId) { var r = new NetReader(W.Span); r.U8(); Receive(s.LocalId, ref r); }
-        else s.SendWorld(W.Span);
+        if (s.IsHost && toHost == s.LocalId) { var r = new NetReader(Writer.Span); r.U8(); Receive(s.LocalId, ref r); }
+        else s.SendWorld(Writer.Span);
     }
 
     private static void Broadcast()
     {
         var s = CoopManager.Session;
         if (s == null) return;
-        s.SendWorld(W.Span); // the others
-        var r = new NetReader(W.Span); r.U8(); Receive(s.LocalId, ref r); // and the host itself
+        s.SendWorld(Writer.Span); // the others
+        var r = new NetReader(Writer.Span); r.U8(); Receive(s.LocalId, ref r); // and the host itself
     }
 
     // ---------------- 2. host: rolls ----------------
@@ -211,14 +211,14 @@ internal static class GroupLoot
         if (g == null || !s.Players.TryGetValue(from, out var finder)) return; // not counted: a grouped report may follow
         SeenMobs[mob] = Time.unscaledTime;
         float timer = 60f;
-        try { timer = GameDatabase.Instance.GetEconomySettings().RollTimerDuration; } catch { }
+        try { timer = GameDatabase.Instance.GetEconomySettings().RollTimerDuration; } catch { /* no roll timer setting */ }
         foreach (var (id, count, data) in items)
         {
             var roll = new Roll { Id = _nextRoll++, Item = id, Count = count, Data = data, Place = finder.Scene, Deadline = Time.unscaledTime + timer + HostGrace };
             foreach (var p in g.Players) if (s.Players.TryGetValue(p, out var info) && info.Scene == finder.Scene) { roll.Waiting.Add(p); roll.Keys[p] = info.Key; }
             Rolls[roll.Id] = roll;
-            W.Reset(); W.U8(Kind); W.U8(OpStart); W.U32(roll.Id); W.I32(id); W.I32(count); W.Blob(data ?? Array.Empty<byte>()); W.F32(timer);
-            W.U8((byte)roll.Waiting.Count); foreach (var p in roll.Waiting) W.U8(p);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpStart); Writer.U32(roll.Id); Writer.I32(id); Writer.I32(count); Writer.Blob(data ?? Array.Empty<byte>()); Writer.F32(timer);
+            Writer.U8((byte)roll.Waiting.Count); foreach (var p in roll.Waiting) Writer.U8(p);
             Broadcast();
         }
     }
@@ -244,7 +244,7 @@ internal static class GroupLoot
         {
             // now and then: players who joined since know their group's choice too
             _nextSettings = Time.unscaledTime + 10f;
-            foreach (var kv in Masks) { W.Reset(); W.U8(Kind); W.U8(OpSettings); W.U8(kv.Key); W.I32(kv.Value); _relaying = true; try { s.SendWorld(W.Span); } finally { _relaying = false; } }
+            foreach (var kv in Masks) { Writer.Reset(); Writer.U8(Kind); Writer.U8(OpSettings); Writer.U8(kv.Key); Writer.I32(kv.Value); _relaying = true; try { s.SendWorld(Writer.Span); } finally { _relaying = false; } }
         }
         PruneSeen();
         if (Rolls.Count == 0) return;
@@ -300,12 +300,12 @@ internal static class GroupLoot
             }
         }
         lines.Add(best < 0 ? $"Everyone passed on {itemName}: it is gone" : $"{roll.Entries[best].name} won {itemName}{(mailed ? " (sent by mail)" : "")}");
-        W.Reset(); W.U8(Kind); W.U8(OpResult); W.U32(roll.Id);
-        if (best < 0) { W.U8(255); W.I32(-1); W.U8(Pass); }
-        else { W.U8(roll.Entries[best].player); W.I32(roll.Entries[best].bot); W.U8(roll.Entries[best].choice); }
-        W.U8((byte)Math.Min(lines.Count, 255)); foreach (var l in lines) W.Str(l);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpResult); Writer.U32(roll.Id);
+        if (best < 0) { Writer.U8(255); Writer.I32(-1); Writer.U8(Pass); }
+        else { Writer.U8(roll.Entries[best].player); Writer.I32(roll.Entries[best].bot); Writer.U8(roll.Entries[best].choice); }
+        Writer.U8((byte)Math.Min(lines.Count, 255)); foreach (var l in lines) Writer.Str(l);
         Broadcast();
-        Plugin.L.LogInfo("Group loot: " + lines[lines.Count - 1]);
+        Plugin.ModLog.LogInfo("Group loot: " + lines[lines.Count - 1]);
     }
 
     // ---------------- 2. everyone in the roll: the game's roll slot ----------------
@@ -338,9 +338,9 @@ internal static class GroupLoot
             foreach (var pet in pets)
             {
                 if (pet == null || pet.Dead) continue;
-                int type = -1; try { type = (int)pet.GetNPCData().npcType; } catch { }
+                int type = -1; try { type = (int)pet.GetNPCData().npcType; } catch { /* no NPC data */ }
                 if (type != 8 && type != 9) continue;
-                bool need = false; try { need = CompanionLootManager.ShouldCompanionNeed(pet, rpgItem, m.TempData); } catch { }
+                bool need = false; try { need = CompanionLootManager.ShouldCompanionNeed(pet, rpgItem, m.TempData); } catch (Exception exception) { Safe.Warn("Companion need", exception); }
                 m.Bots.Add(new CompanionLootManager.CompanionRoll { companionName = pet.GetNPCData().entryDisplayName, rollValue = Rng.Next(0, 101), isNeedRoll = need, companionEntity = pet });
             }
         var rolls = new Il2CppSystem.Collections.Generic.List<CompanionLootManager.CompanionRoll>();
@@ -353,7 +353,7 @@ internal static class GroupLoot
             m.Entry.uiSlot = lm.rollPanel.AddRollSlot(m.Entry); // as the game keeps it: the slot goes when its roll is decided
             lm.rollPanel.Show();
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group loot window: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group loot window: " + e.Message); }
     }
 
     /// <summary>My click (or the timer's pass): rolled here, sent to the host; the slot goes.</summary>
@@ -367,14 +367,14 @@ internal static class GroupLoot
         int value = 0;
         if (choice == Need)
         {
-            int bonus = 0; try { bonus = NeedRollBadLuck.GetBonus(GameInfo.Character); } catch { }
+            int bonus = 0; try { bonus = NeedRollBadLuck.GetBonus(GameInfo.Character); } catch (Exception exception) { Safe.Warn("Need roll bonus", exception); }
             value = Rng.Next(0, 101) + bonus;
             m.Needed = true;
         }
         else if (choice == Greed) value = Rng.Next(0, 101);
-        W.Reset(); W.U8(Kind); W.U8(OpChoice); W.U32(m.Id); W.U8(choice); W.U16((ushort)value);
-        W.U8((byte)m.Bots.Count);
-        foreach (var b in m.Bots) { W.Str(b.companionName ?? "?"); W.U8((byte)(b.isNeedRoll ? 1 : 0)); W.U8((byte)b.rollValue); }
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpChoice); Writer.U32(m.Id); Writer.U8(choice); Writer.U16((ushort)value);
+        Writer.U8((byte)m.Bots.Count);
+        foreach (var b in m.Bots) { Writer.Str(b.companionName ?? "?"); Writer.U8((byte)(b.isNeedRoll ? 1 : 0)); Writer.U8((byte)b.rollValue); }
         Send(ProtocolInfo.HostId);
         CloseSlot(m);
         return true;
@@ -390,7 +390,7 @@ internal static class GroupLoot
             lm?.activeRolls?.Remove(m.Entry);
             if (lm != null && lm.activeRolls.Count == 0) lm.rollPanel?.Hide();
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group loot slot: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group loot slot: " + e.Message); }
     }
 
     // ---------------- 3. the result ----------------
@@ -407,7 +407,7 @@ internal static class GroupLoot
         foreach (var l in lines) Chat(l);
         var s = CoopManager.Session;
         bool mine = winner == s.LocalId;
-        if (m.Needed) try { NeedRollBadLuck.RecordResult(GameInfo.Character, mine && bot < 0); } catch { }
+        if (m.Needed) try { NeedRollBadLuck.RecordResult(GameInfo.Character, mine && bot < 0); } catch (Exception exception) { Safe.Warn("Need roll record", exception); }
         ItemData.DropTemps("roll" + id);
         if (!mine) return;
         try
@@ -422,12 +422,12 @@ internal static class GroupLoot
                 Loot.GiveItemToCompanion(m.Entry, m.Bots[bot]);
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group loot give: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group loot give: " + e.Message); }
     }
 
     private static void Chat(string text)
     {
-        try { UIEvents.Instance.OnShowChatTextMessage(text); } catch { }
+        try { UIEvents.Instance.OnShowChatTextMessage(text); } catch { /* chat is unavailable */ }
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -452,7 +452,7 @@ internal static class GroupLoot
         int id = -1;
         if (!int.TryParse(arg, out id)) foreach (var kv in items) if (Valuable(kv.Value)) { id = kv.Key; break; }
         if (id < 0 || !items.ContainsKey(id)) return "no valuable item";
-        W.Reset(); W.U8(Kind); W.U8(OpFound); W.U32((uint)Rng.Next(1, int.MaxValue)); W.U8(1); W.I32(id); W.I32(1); W.Blob(Array.Empty<byte>());
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFound); Writer.U32((uint)Rng.Next(1, int.MaxValue)); Writer.U8(1); Writer.I32(id); Writer.I32(1); Writer.Blob(Array.Empty<byte>());
         Send(ProtocolInfo.HostId);
         return $"dropped '{items[id].entryDisplayName}' ({items[id].ItemRarity?.name})";
     }
@@ -503,7 +503,7 @@ internal static class GroupLoot
                 if (count <= __state) return;
                 AfterLootGenerated(__1);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Group loot: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Group loot: " + e.Message); }
         }
 
         /// <summary>

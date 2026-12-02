@@ -25,8 +25,8 @@ This is an unofficial fan mod. Afallon belongs to its developers.
 
 ### What you need
 - **Afallon 0.16.7** from Steam, on Windows 64-bit. Every player needs the same game version and the same mod version.
-- **BepInEx 6 Bleeding Edge, IL2CPP, build #788** (the mod loader). Other BepInEx versions are not tested.
-  Download: [BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.788+5b766a3.zip](https://builds.bepinex.dev/projects/bepinex_be/788/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.788%2B5b766a3.zip)
+- **BepInEx 6 Bleeding Edge, IL2CPP, build #793** (the mod loader). Other BepInEx versions are not tested.
+  Download: [BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793+dbc82f0.zip](https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip)
   (from [builds.bepinex.dev](https://builds.bepinex.dev/projects/bepinex_be)).
 - **The mod:** `AfallonCoop-<version>.zip` from this repository's [Releases](../../releases).
 

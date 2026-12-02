@@ -19,7 +19,7 @@ internal static class GroupFrames
         var slots = ui.companionSlots;
         if (slots == null) return;
         int used = ui.activeCompanions != null ? ui.activeCompanions.Count : 0;
-        try { var w = BLINK.RPGBuilder.Challenges.ChallengeStoneParty.Waiting; if (w != null) used += w.Count; } catch { }
+        try { var w = BLINK.RPGBuilder.Challenges.ChallengeStoneParty.Waiting; if (w != null) used += w.Count; } catch { /* no waiting party */ }
         // The frames are the game's and it rebuilds them (new slot graphics, new addresses): drop marks keyed by the old ones.
         MarkSeen.Clear();
         for (int i = 0; i < slots.Count; i++) Overlay(slots[i], null); // the game re-inits frames: our marks go
@@ -38,7 +38,7 @@ internal static class GroupFrames
                 ShowPlayer(slot, mem.Id);
                 foreach (var pet in MobSync.PetCopiesOf(mem.Id))
                 {
-                    bool bot = false; try { bot = (int)pet.GetNPCData().npcType == 9; } catch { }
+                    bool bot = false; try { bot = (int)pet.GetNPCData().npcType == 9; } catch { /* no NPC data */ }
                     if (!bot || used >= slots.Count) continue;
                     ui.InitSlot(slots[used++], pet);
                 }
@@ -220,7 +220,7 @@ internal static class GroupFrames
         private static void FarFrameClick(CompanionSlotClickHandler __instance)
         {
             try { if (FarSlots.Count > 0) FarClick(__instance); }
-            catch (Exception e) { Plugin.L.LogWarning("Far frame menu: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Far frame menu: " + e.Message); }
         }
 
         [HarmonyPostfix]
@@ -228,7 +228,7 @@ internal static class GroupFrames
         private static void AddGroup(CompanionDisplayManager __instance)
         {
             try { if (CoopManager.Connected && CoopManager.Session.MyGroup != null) Fill(__instance); }
-            catch (Exception e) { Plugin.L.LogWarning("Group frames: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Group frames: " + e.Message); }
         }
     }
 }

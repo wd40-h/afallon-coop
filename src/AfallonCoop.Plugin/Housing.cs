@@ -23,9 +23,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Housing
 {
-    public const byte Kind = 26;
+    public const byte Kind = (byte)WorldKind.Housing;
     private const byte OpHouse = 1, OpEdit = 2, OpBuilding = 3;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private struct Piece { public int Prop, Item; public Vector3 Pos, Rot; }
 
@@ -55,9 +55,9 @@ internal static class Housing
 
     private static readonly List<string> CoOwners = new(); // lasting keys
     private static string _coOwnersFor;
-    private static string CoOwnersFile => Path.Combine(BepInEx.Paths.ConfigPath, "AfallonCoop.coowners." + Safe(Me) + ".txt");
+    private static string CoOwnersFile => Path.Combine(BepInEx.Paths.ConfigPath, "AfallonCoop.coowners." + SafeName(Me) + ".txt");
 
-    private static string Safe(string n)
+    private static string SafeName(string n)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
         return n;
@@ -68,12 +68,12 @@ internal static class Housing
         if (_coOwnersFor == Me) return;
         _coOwnersFor = Me;
         CoOwners.Clear();
-        try { if (File.Exists(CoOwnersFile)) foreach (var l in File.ReadAllLines(CoOwnersFile)) if (l.Trim().Length > 0) CoOwners.Add(l.Trim()); } catch { }
+        try { if (File.Exists(CoOwnersFile)) foreach (var l in File.ReadAllLines(CoOwnersFile)) if (l.Trim().Length > 0) CoOwners.Add(l.Trim()); } catch (Exception exception) { Safe.Warn("House co-owners", exception); }
     }
 
     private static void SaveCoOwners()
     {
-        try { File.WriteAllLines(CoOwnersFile, CoOwners); } catch (Exception e) { Plugin.L.LogWarning("Co-owners: " + e.Message); }
+        try { File.WriteAllLines(CoOwnersFile, CoOwners); } catch (Exception e) { Plugin.ModLog.LogWarning("Co-owners: " + e.Message); }
     }
 
     private static bool MyHouses(out CharacterData d)
@@ -110,9 +110,9 @@ internal static class Housing
         if (sig == _sentSignature && !_resend) return;
         _sentSignature = sig;
         _resend = false;
-        W.Reset(); W.U8(Kind); W.U8(OpHouse);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpHouse);
         WriteHouse(mine);
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>Someone joined: they learn my house. Someone left: their houses are the game's own again here.</summary>
@@ -152,8 +152,8 @@ internal static class Housing
     private static void TellBuilding(int prop)
     {
         if (!CoopManager.Connected) return;
-        W.Reset(); W.U8(Kind); W.U8(OpBuilding); W.I32(prop);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpBuilding); Writer.I32(prop);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static House Read(CharacterData d)
@@ -180,16 +180,16 @@ internal static class Housing
 
     private static void WriteHouse(House h)
     {
-        W.U8((byte)h.Props.Count); foreach (var p in h.Props) W.I32(p);
+        Writer.U8((byte)h.Props.Count); foreach (var p in h.Props) Writer.I32(p);
         WritePieces(h.Furniture);
-        W.U16((ushort)h.Claimed.Count); foreach (var k in h.Claimed) W.Str(k);
-        W.U8((byte)h.CoOwners.Count); foreach (var k in h.CoOwners) W.Str(k);
+        Writer.U16((ushort)h.Claimed.Count); foreach (var k in h.Claimed) Writer.Str(k);
+        Writer.U8((byte)h.CoOwners.Count); foreach (var k in h.CoOwners) Writer.Str(k);
     }
 
     private static void WritePieces(List<Piece> pieces)
     {
-        W.U16((ushort)pieces.Count);
-        foreach (var f in pieces) { W.I32(f.Prop); W.I32(f.Item); W.F32(f.Pos.x); W.F32(f.Pos.y); W.F32(f.Pos.z); W.F32(f.Rot.x); W.F32(f.Rot.y); W.F32(f.Rot.z); }
+        Writer.U16((ushort)pieces.Count);
+        foreach (var f in pieces) { Writer.I32(f.Prop); Writer.I32(f.Item); Writer.F32(f.Pos.x); Writer.F32(f.Pos.y); Writer.F32(f.Pos.z); Writer.F32(f.Rot.x); Writer.F32(f.Rot.y); Writer.F32(f.Rot.z); }
     }
 
     private static List<Piece> ReadPieces(ref NetReader r)
@@ -262,7 +262,7 @@ internal static class Housing
                 if (a.PropertyID == prop) { a.RespawnFurniture(); a.RefreshInitialFurniture(); }
             foreach (var sign in UnityEngine.Object.FindObjectsOfType<PropertyForSaleSign>()) sign.RefreshState();
         }
-        catch (Exception e) { Plugin.L.LogWarning("House refresh: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("House refresh: " + e.Message); }
     }
 
     // ---------------- the game reads the owner's furniture ----------------
@@ -323,7 +323,7 @@ internal static class Housing
         _myFurniture = d.PlacedFurniture; _myClaimed = d.ClaimedInitialFurniture;
         d.PlacedFurniture = _sessionFurniture = FurnitureOf(h, prop);
         d.ClaimedInitialFurniture = _sessionClaimed = ClaimedOf(h);
-        Plugin.L.LogInfo($"House {prop}: building as {Groups.Name(owner)}'s co-owner");
+        Plugin.ModLog.LogInfo($"House {prop}: building as {Groups.Name(owner)}'s co-owner");
     }
 
     private static void EndSession()
@@ -341,10 +341,10 @@ internal static class Housing
         if (_session < 0 || _sessionFurniture == null) return;
         var pieces = new List<Piece>();
         foreach (var f in _sessionFurniture) if (f != null && f.propertyID == _session) pieces.Add(new Piece { Prop = f.propertyID, Item = f.itemID, Pos = f.position, Rot = f.rotation });
-        W.Reset(); W.U8(Kind); W.U8(OpEdit); W.U8(_sessionOwner); W.I32(_session);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpEdit); Writer.U8(_sessionOwner); Writer.I32(_session);
         WritePieces(pieces);
-        W.U16((ushort)_sessionClaimed.Count); foreach (var k in _sessionClaimed) W.Str(k);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.U16((ushort)_sessionClaimed.Count); foreach (var k in _sessionClaimed) Writer.Str(k);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnEdit(byte from, ref NetReader r)
@@ -370,11 +370,11 @@ internal static class Housing
             var myClaimed = away ? _myClaimed : d.ClaimedInitialFurniture;
             foreach (var k in claimed) if (!myClaimed.Contains(k)) myClaimed.Add(k);
             RPGBuilderJsonSaver.SaveCharacterData();
-            Plugin.L.LogInfo($"House {prop}: {Groups.Name(from)} rearranged it ({pieces.Count} pieces)");
+            Plugin.ModLog.LogInfo($"House {prop}: {Groups.Name(from)} rearranged it ({pieces.Count} pieces)");
             Hud.Notify($"{Groups.Name(from)} rearranged your house");
         }
-        catch (Exception e) { Plugin.L.LogWarning("House edit: " + e.Message); return; }
-        try { if (!BuildingModeManager.Instance.IsActive) foreach (var a in UnityEngine.Object.FindObjectsOfType<PropertyRemodelArea>()) if (a.PropertyID == prop) { a.RespawnFurniture(); a.RefreshInitialFurniture(); } } catch { }
+        catch (Exception e) { Plugin.ModLog.LogWarning("House edit: " + e.Message); return; }
+        try { if (!BuildingModeManager.Instance.IsActive) foreach (var a in UnityEngine.Object.FindObjectsOfType<PropertyRemodelArea>()) if (a.PropertyID == prop) { a.RespawnFurniture(); a.RefreshInitialFurniture(); } } catch (Exception exception) { Safe.Warn("House furniture", exception); }
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -409,7 +409,7 @@ internal static class Housing
         [HarmonyPatch(typeof(PropertyManager), nameof(PropertyManager.IsOwned))]
         private static void OwnedByAPlayer(int __0, ref bool __result)
         {
-            if (!__result) try { __result = ShownOwner(__0) != 255; } catch { }
+            if (!__result) try { __result = ShownOwner(__0) != 255; } catch (Exception exception) { Safe.Warn("House ownership", exception); }
         }
 
         /// <summary>Only the owner sells.</summary>
@@ -431,7 +431,7 @@ internal static class Housing
             if (builder != 255) { Hud.Notify($"{Groups.Name(builder)} is building here now"); return false; }
             if (ShownOwner(__0.PropertyID) == 255) return true;
             if (!CoOwns(__0.PropertyID)) return false;
-            try { BeginSession(__0.PropertyID); } catch (Exception e) { Plugin.L.LogWarning("House build: " + e.Message); }
+            try { BeginSession(__0.PropertyID); } catch (Exception e) { Plugin.ModLog.LogWarning("House build: " + e.Message); }
             return true;
         }
 
@@ -439,14 +439,14 @@ internal static class Housing
         [HarmonyPatch(typeof(BuildingModeManager), nameof(BuildingModeManager.EnterBuildMode))]
         private static void Entered(PropertyRemodelArea __0)
         {
-            try { if (__0 != null && BuildingModeManager.Instance.IsActive) TellBuilding(__0.PropertyID); } catch { }
+            try { if (__0 != null && BuildingModeManager.Instance.IsActive) TellBuilding(__0.PropertyID); } catch (Exception exception) { Safe.Warn("House build mode", exception); }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(BuildingModeManager), nameof(BuildingModeManager.ExitBuildMode))]
         private static void Exit()
         {
-            try { EndSession(); } catch (Exception e) { Plugin.L.LogWarning("House build end: " + e.Message); }
+            try { EndSession(); } catch (Exception e) { Plugin.ModLog.LogWarning("House build end: " + e.Message); }
             TellBuilding(-1);
         }
 
@@ -455,7 +455,7 @@ internal static class Housing
         private static void BeforeRespawn(PropertyRemodelArea __instance, out bool __state)
         {
             __state = false;
-            try { if (_session != __instance.PropertyID) __state = SwapIn(__instance.PropertyID); } catch { }
+            try { if (_session != __instance.PropertyID) __state = SwapIn(__instance.PropertyID); } catch (Exception exception) { Safe.Warn("House furniture swap", exception); }
         }
 
         [HarmonyFinalizer]
@@ -467,7 +467,7 @@ internal static class Housing
         private static void BeforeInitial(PropertyRemodelArea __instance, out bool __state)
         {
             __state = false;
-            try { if (_session != __instance.PropertyID) __state = SwapIn(__instance.PropertyID); } catch { }
+            try { if (_session != __instance.PropertyID) __state = SwapIn(__instance.PropertyID); } catch (Exception exception) { Safe.Warn("House furniture swap", exception); }
         }
 
         [HarmonyFinalizer]
@@ -484,7 +484,7 @@ internal static class Housing
             if (d == null) return;
             if (_session >= 0)
             {
-                try { SendEdit(); } catch { }
+                try { SendEdit(); } catch (Exception exception) { Safe.Warn("House edit", exception); }
                 d.PlacedFurniture = _myFurniture; d.ClaimedInitialFurniture = _myClaimed;
                 __state = true;
             }
@@ -522,9 +522,9 @@ internal static class Housing
                 option.Type = BLINK.RPGBuilder.UI.NPCInteractionsPanel.NPCInteractionOptionType.Trade;
                 __instance.optionSlots?.Add(option);
                 var panel = __instance;
-                Options[option.Pointer] = () => { ToggleCoOwner(player); try { panel.Hide(); } catch { } };
+                Options[option.Pointer] = () => { ToggleCoOwner(player); try { panel.Hide(); } catch { /* the panel may already be closed */ } };
             }
-            catch (Exception e) { Plugin.L.LogWarning("Co-owner option: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Co-owner option: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -532,7 +532,7 @@ internal static class Housing
         private static bool OptionClick(NPCInteractionTextOption __instance)
         {
             if (!Options.TryGetValue(__instance.Pointer, out var act)) return true;
-            try { act(); } catch (Exception e) { Plugin.L.LogWarning("Co-owner option: " + e.Message); }
+            try { act(); } catch (Exception e) { Plugin.ModLog.LogWarning("Co-owner option: " + e.Message); }
             return false;
         }
     }

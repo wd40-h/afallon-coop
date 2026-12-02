@@ -26,8 +26,8 @@ internal static class VisualMirror
 
     /// <summary>Dev: log projectile spawns and ends (positions) on both sides.</summary>
     public static bool Trace;
-    private static void T(string s) { if (Trace) Plugin.L.LogInfo($"[mirror {DateTime.Now:HH:mm:ss.fff}] {s}"); }
-    private static readonly NetWriter W = new();
+    private static void TraceLog(string s) { if (Trace) Plugin.ModLog.LogInfo($"[mirror {DateTime.Now:HH:mm:ss.fff}] {s}"); }
+    private static readonly NetWriter Writer = new();
 
     // ---------------- owner ----------------
 
@@ -48,18 +48,18 @@ internal static class VisualMirror
         if (rankIndex < 0) return;
         var t = new Tracked { Id = ++_nextId, Go = go, Tr = go.transform, Pos = go.transform.position, Rot = go.transform.rotation, Last = go.transform.position };
         Live.Add(t);
-        W.Reset(); W.U8(KindSpawn); W.U16(t.Id); W.U8((byte)src); W.I32(ability.ID); W.I32(rankIndex);
+        Writer.Reset(); Writer.U8(KindSpawn); Writer.U16(t.Id); Writer.U8((byte)src); Writer.I32(ability.ID); Writer.I32(rankIndex);
         WritePose(t.Pos, t.Rot);
-        var s = t.Tr.lossyScale; W.F32(s.x); W.F32(s.y); W.F32(s.z);
-        W.F32(lifetime);
-        CoopManager.Session.SendFx(W.Span);
-        T($"spawn #{t.Id} '{go.name}' at {t.Pos} ability {ability.ID}");
+        var s = t.Tr.lossyScale; Writer.F32(s.x); Writer.F32(s.y); Writer.F32(s.z);
+        Writer.F32(lifetime);
+        CoopManager.Session.SendFx(Writer.Span);
+        TraceLog($"spawn #{t.Id} '{go.name}' at {t.Pos} ability {ability.ID}");
         Prof.Count("mirror.spawn");
     }
 
     private static void WritePose(Vector3 p, Quaternion r)
     {
-        W.F32(p.x); W.F32(p.y); W.F32(p.z); W.F32(r.x); W.F32(r.y); W.F32(r.z); W.F32(r.w);
+        Writer.F32(p.x); Writer.F32(p.y); Writer.F32(p.z); Writer.F32(r.x); Writer.F32(r.y); Writer.F32(r.z); Writer.F32(r.w);
     }
 
     /// <summary>Owner side: stream positions of live objects, report the ones that are gone.</summary>
@@ -77,7 +77,7 @@ internal static class VisualMirror
                 Live.RemoveAt(i);
                 var end = new NetWriter(); end.U8(KindEnd); end.U16(t.Id);
                 end.F32(t.Last.x); end.F32(t.Last.y); end.F32(t.Last.z);
-                T($"end #{t.Id} at {t.Last} (from {t.Pos} last sent)");
+                TraceLog($"end #{t.Id} at {t.Last} (from {t.Pos} last sent)");
                 session.SendFx(end.Span);
                 continue;
             }
@@ -86,8 +86,8 @@ internal static class VisualMirror
         if (Live.Count == 0 || Time.unscaledTime < _nextMove) return;
         _nextMove = Time.unscaledTime + MoveInterval;
 
-        W.Reset(); W.U8(KindMove);
-        int countAt = W.Length; W.U16(0);
+        Writer.Reset(); Writer.U8(KindMove);
+        int countAt = Writer.Length; Writer.U16(0);
         ushort moved = 0;
         for (int i = Live.Count - 1; i >= 0; i--)
         {
@@ -95,12 +95,12 @@ internal static class VisualMirror
             var p = t.Tr.position; var r = t.Tr.rotation;
             if ((p - t.Pos).sqrMagnitude < 0.0001f && Quaternion.Angle(r, t.Rot) < 0.5f) continue;
             t.Pos = p; t.Rot = r;
-            W.U16(t.Id); WritePose(p, r);
+            Writer.U16(t.Id); WritePose(p, r);
             moved++;
         }
         if (moved == 0) return;
-        W.PatchU16(countAt, moved);
-        session.SendFx(W.Span, reliable: false);
+        Writer.PatchU16(countAt, moved);
+        session.SendFx(Writer.Span, reliable: false);
     }
 
     /// <summary>Spawned by the local character or by a mob this machine runs.</summary>
@@ -117,7 +117,7 @@ internal static class VisualMirror
         private static void Projectile(ProjectileHitDetection __instance, CombatEntity __0, RPGAbility __1, RPGAbility.RPGAbilityRankData __2)
         {
             try { if (IsOurs(__0) && !BossSync.ExecutedByAll(__0, __2)) Track(__instance.gameObject, Src.Projectile, __1, __2, 0f); } // a mob's: everyone fires it
-            catch (Exception e) { Plugin.L.LogWarning("Mirror projectile: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mirror projectile: " + e.Message); }
         }
 
         [HarmonyPostfix]
@@ -125,7 +125,7 @@ internal static class VisualMirror
         private static void Ground(GameObject __result, CombatEntity __0, RPGAbility __1, RPGAbility.RPGAbilityRankData __2)
         {
             try { if (IsOurs(__0) && !BossSync.ExecutedByAll(__0, __2)) Track(__result, Src.Ground, __1, __2, __2 != null ? __2.groundVisualEffectDuration : 0f); }
-            catch (Exception e) { Plugin.L.LogWarning("Mirror ground: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mirror ground: " + e.Message); }
         }
     }
 
@@ -169,7 +169,7 @@ internal static class VisualMirror
                     m.FromPos = m.Go.transform.position; m.FromRot = m.Go.transform.rotation;
                     m.ToPos = ReadPos(ref r); m.ToRot = m.FromRot; m.MoveStart = Time.unscaledTime;
                     m.EndAt = Time.unscaledTime + MoveInterval;
-                    T($"got end #{id} from {m.FromPos} to {m.ToPos}");
+                    TraceLog($"got end #{id} from {m.FromPos} to {m.ToPos}");
                 }
                 else { Fade(m.Go); Mirrors.Remove((owner, id)); }
                 break;
@@ -205,7 +205,7 @@ internal static class VisualMirror
         StripLogic(go);
         // Safety net in case the end message is lost with a disconnect.
         Object.Destroy(go, lifetime > 0f ? lifetime + 1f : 30f);
-        T($"got spawn #{id} '{prefab.name}' at {pos}");
+        TraceLog($"got spawn #{id} '{prefab.name}' at {pos}");
         Mirrors[(owner, id)] = new Mirror { Go = go, FromPos = pos, ToPos = pos, FromRot = rot, ToRot = rot, MoveStart = Time.unscaledTime };
         FxSync.Played++;
         Prof.Count("mirror.recv.spawn");

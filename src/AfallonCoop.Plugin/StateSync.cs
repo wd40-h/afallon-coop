@@ -17,17 +17,19 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class StateSync
 {
-    public const byte KindToPlayer = 6, KindToOwner = 7, KindMobAdd = 8, KindMobEnd = 9, KindPlayerStates = 12, KindMobStates = 13;
+    public const byte KindToPlayer = (byte)WorldKind.EffectToPlayer, KindToOwner = (byte)WorldKind.EffectToOwner,
+        KindMobAdd = (byte)WorldKind.MobAdd, KindMobEnd = (byte)WorldKind.MobEnd,
+        KindPlayerStates = (byte)WorldKind.PlayerState, KindMobStates = (byte)WorldKind.MobStateStream;
 
     private static bool _applying; // our own replays must not be captured again
 
     /// <summary>Dev: log each state message sent and received, with wall-clock milliseconds (copies on one PC compare).</summary>
     public static bool Trace;
-    private static void T(string what)
+    private static void TraceLog(string what)
     {
-        if (Trace) Plugin.L.LogInfo($"[states {DateTime.Now:HH:mm:ss.fff} fps {1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f):0}] {what}");
+        if (Trace) Plugin.ModLog.LogInfo($"[states {DateTime.Now:HH:mm:ss.fff} fps {1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f):0}] {what}");
     }
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private static bool Active => CoopManager.Connected && CoopManager.Session.PlayerCount >= 2 && GameInfo.InWorld;
 
@@ -63,7 +65,7 @@ internal static class StateSync
     {
         if (effect == null || target == null || caster == null) return;
         try { CombatManager.Instance.StartCoroutine(CombatManager.Instance.InitEntityState(caster, target, effect, rank, Sprites.Find(icon) ?? effect.icon, 0f)); }
-        catch (Exception e) { Plugin.L.LogWarning("State sync apply: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("State sync apply: " + e.Message); }
     }
 
     /// <summary>
@@ -85,7 +87,7 @@ internal static class StateSync
             {
                 CombatManager.Instance.InitNewStateEffect(effect, w.Rank, target, icon ?? effect.icon, target);
                 i = IndexOf(target, w.Id);
-                T($"shown +{w.Id} on {target.name}");
+                TraceLog($"shown +{w.Id} on {target.name}");
                 if (i < 0) return;
             }
             var st = target.GetStates()[i];
@@ -98,7 +100,7 @@ internal static class StateSync
             st.stateCurDuration = w.Elapsed;
             CombatEvents.Instance?.OnStateRefreshed(target, i);
         }
-        catch (Exception e) { Plugin.L.LogWarning("State sync mirror: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("State sync mirror: " + e.Message); }
         finally { _applying = false; }
     }
 
@@ -111,10 +113,10 @@ internal static class StateSync
 
     private static void End(MobCombatEntity e, int index)
     {
-        T($"ended -{e.GetStates()[index]?.stateEffectID} on {e.name}");
+        TraceLog($"ended -{e.GetStates()[index]?.stateEffectID} on {e.name}");
         _applying = true;
         try { e.EndStateEffect(index); }
-        catch (Exception ex) { Plugin.L.LogWarning("State sync end: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("State sync end: " + ex.Message); }
         finally { _applying = false; }
     }
 
@@ -146,23 +148,23 @@ internal static class StateSync
         if (PlayerShells.TryGetPlayer(target, out var player))
         {
             MobSync.TryGetOwnedNetId(caster, out var mobId); // 0 when the caster is a player
-            W.Reset(); W.U8(KindToPlayer); W.U8(player); W.I32(effectId); W.I32(rank); W.U32(mobId); W.I32(icon);
-            s.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(KindToPlayer); Writer.U8(player); Writer.I32(effectId); Writer.I32(rank); Writer.U32(mobId); Writer.I32(icon);
+            s.SendWorld(Writer.Span);
         }
         else if (MobSync.IsCopy(target))
         {
             // From the local player (0) or a mob/bot we run; otherwise it comes with the owner's mirror.
             if (!MobSync.TryGetOwnedNetId(caster, out var casterId) && !MobSync.IsLocalSide(caster)) return;
-            W.Reset(); W.U8(KindToOwner); W.U32(MobSync.NetIdOfCopy(target)); W.U32(casterId); W.I32(effectId); W.I32(rank); W.I32(icon);
-            s.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(KindToOwner); Writer.U32(MobSync.NetIdOfCopy(target)); Writer.U32(casterId); Writer.I32(effectId); Writer.I32(rank); Writer.I32(icon);
+            s.SendWorld(Writer.Span);
         }
     }
 
     private static void SendMobState(uint id, Wire w)
     {
-        T($"send #{id} +{w.Id} x{w.Stack} {w.Elapsed:0.0}s");
-        W.Reset(); W.U8(KindMobAdd); W.U32(id); w.Write(W);
-        CoopManager.Session.SendWorld(W.Span);
+        TraceLog($"send #{id} +{w.Id} x{w.Stack} {w.Elapsed:0.0}s");
+        Writer.Reset(); Writer.U8(KindMobAdd); Writer.U32(id); w.Write(Writer);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>
@@ -186,9 +188,9 @@ internal static class StateSync
         if (_applying || !Active || !MobSync.TryGetOwnedNetId(mob, out var id)) return;
         var states = mob.GetStates();
         if (states == null || index < 0 || index >= states.Count || states[index] == null) return;
-        T($"send #{id} -{states[index].stateEffectID}");
-        W.Reset(); W.U8(KindMobEnd); W.U32(id); W.I32(states[index].stateEffectID);
-        CoopManager.Session.SendWorld(W.Span);
+        TraceLog($"send #{id} -{states[index].stateEffectID}");
+        Writer.Reset(); Writer.U8(KindMobEnd); Writer.U32(id); Writer.I32(states[index].stateEffectID);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     // ---------------- a player's own states, shown on their shell elsewhere ----------------
@@ -248,13 +250,13 @@ internal static class StateSync
         string signature = sig.ToString();
         if (signature == _sentStates && Time.unscaledTime < _nextStates) return;
         _sentStates = signature;
-        T("send my list " + _sentStates);
+        TraceLog("send my list " + _sentStates);
         _nextStates = Time.unscaledTime + 5f;
-        W.Reset(); W.U8(KindPlayerStates); W.U8((byte)Math.Min(list.Count, 255));
-        for (int i = 0; i < list.Count && i < 255; i++) list[i].Write(W);
-        W.I32((int)(form >> 8)); W.U8((byte)(form & 0xFF));
-        W.I32((int)(mounted >> 8)); W.U8((byte)(mounted & 0xFF));
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindPlayerStates); Writer.U8((byte)Math.Min(list.Count, 255));
+        for (int i = 0; i < list.Count && i < 255; i++) list[i].Write(Writer);
+        Writer.I32((int)(form >> 8)); Writer.U8((byte)(form & 0xFF));
+        Writer.I32((int)(mounted >> 8)); Writer.U8((byte)(mounted & 0xFF));
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>Remote players' forms (effect id, rank; effect -1 = own shape), kept on their puppets.</summary>
@@ -288,7 +290,7 @@ internal static class StateSync
     private static void ReceivePlayerStates(byte from, ref NetReader r)
     {
         var want = ReadList(ref r);
-        T($"got list of #{from}: {want.Count}");
+        TraceLog($"got list of #{from}: {want.Count}");
         if (r.Remaining >= 5) Forms[from] = (r.I32(), r.U8());
         if (r.Remaining >= 5) Mounts[from] = (r.I32(), r.U8());
         var shell = PlayerShells.Get(from);
@@ -317,9 +319,9 @@ internal static class StateSync
             if (states != null) foreach (var st in states) if (st != null && st.stateEffect != null && list.Count < 255) list.Add(Wire.Of(st));
             if (list.Count == 0 && !HadStates.Contains(id)) continue; // nothing on it, and nothing to clear
             if (list.Count > 0) now.Add(id);
-            W.Reset(); W.U8(KindMobStates); W.U32(id); W.U8((byte)list.Count);
-            foreach (var w in list) w.Write(W);
-            CoopManager.Session.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(KindMobStates); Writer.U32(id); Writer.U8((byte)list.Count);
+            foreach (var w in list) w.Write(Writer);
+            CoopManager.Session.SendWorld(Writer.Span);
         }
         HadStates.Clear(); HadStates.UnionWith(now);
     }
@@ -381,7 +383,7 @@ internal static class StateSync
             {
                 var copy = MobSync.GetCopy(r.U32());
                 var w = Wire.Read(ref r);
-                T($"got +{w.Id} x{w.Stack} on {(copy != null ? copy.name : "no copy")}");
+                TraceLog($"got +{w.Id} x{w.Stack} on {(copy != null ? copy.name : "no copy")}");
                 if (copy != null) Mirror(copy, w);
                 break;
             }
@@ -389,7 +391,7 @@ internal static class StateSync
             {
                 var copy = MobSync.GetCopy(r.U32());
                 int effectId = r.I32();
-                T($"got -{effectId} on {(copy != null ? copy.name : "no copy")}");
+                TraceLog($"got -{effectId} on {(copy != null ? copy.name : "no copy")}");
                 if (copy == null) return;
                 int i = IndexOf(copy, effectId);
                 if (i >= 0) End(copy, i);
@@ -408,7 +410,7 @@ internal static class StateSync
         private static void Started(CombatEntity __0, int __1)
         {
             try { OnStarted(__0, __1); }
-            catch (Exception e) { Plugin.L.LogWarning("State sync start: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("State sync start: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -416,7 +418,7 @@ internal static class StateSync
         private static void Refreshed(CombatEntity __0, int __1)
         {
             try { OnRefreshed(__0, __1); }
-            catch (Exception e) { Plugin.L.LogWarning("State sync refresh: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("State sync refresh: " + e.Message); }
         }
 
         /// <summary>
@@ -442,7 +444,7 @@ internal static class StateSync
         private static void EndState(MobCombatEntity __instance, int __0)
         {
             try { BeforeEndState(__instance, __0); }
-            catch (Exception e) { Plugin.L.LogWarning("State sync end: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("State sync end: " + e.Message); }
         }
     }
 }
@@ -479,7 +481,7 @@ internal static class Sprites
             foreach (var sp in Resources.FindObjectsOfTypeAll<Sprite>())
                 if (sp != null) ByCode[StableHash.Of(sp.name)] = sp;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Sprites: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Sprites: " + e.Message); }
         return ByCode.TryGetValue(code, out s) ? s : null;
     }
 }

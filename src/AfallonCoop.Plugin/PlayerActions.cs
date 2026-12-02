@@ -18,9 +18,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class PlayerActions
 {
-    public const byte Kind = 34;
+    public const byte Kind = (byte)WorldKind.PlayerActions;
     private const byte OpMount = 1, OpDismount = 2, OpSeat = 3;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     // ---------------- the menu ----------------
 
@@ -96,7 +96,7 @@ internal static class PlayerActions
                     for (int i = 1; i < corners.Length; i++) { var c = corners[i] - from; c.y = 0f; if (c.magnitude > 0.6f) { _corner = corners[i]; break; } }
                 }
             }
-            catch { }
+            catch { /* no path */ }
         }
         next = _corner;
         var to = next - from; to.y = 0f;
@@ -233,7 +233,7 @@ internal static class PlayerActions
                 if (n != null && !string.IsNullOrEmpty(n.RiderAnimationParameter)) return _pose = n.RiderAnimationParameter;
             }
         }
-        catch { }
+        catch { /* no rider animation */ }
         return _pose;
     }
 
@@ -283,7 +283,7 @@ internal static class PlayerActions
                 if (keep.Count != watched.Length) me._shapeshiftWatchedRenderers = keep.ToArray();
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Ride unwatch: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Ride unwatch: " + e.Message); }
     }
 
     /// <summary>Off its seat: under that parent again, its own size as before.</summary>
@@ -417,7 +417,7 @@ internal static class PlayerActions
             foreach (var kv in SeatedOn) if (kv.Value != null && kv.Value.IsChildOf(g.transform)) off.Add(kv.Key);
             foreach (var id in off) Unseat(id);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Ride: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Ride: " + e.Message); }
     }
 
     private static void AllOff()
@@ -429,8 +429,8 @@ internal static class PlayerActions
     private static void Send(byte op, byte player)
     {
         if (!CoopManager.Connected) return;
-        W.Reset(); W.U8(Kind); W.U8(op); W.U8(player);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(op); Writer.U8(player);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>My seat as it is: the animal's bone I sit on and where under it (the same model everywhere, so the same seat).</summary>
@@ -439,10 +439,10 @@ internal static class PlayerActions
         var me = GameInfo.Player;
         if (!_rideOn || me == null || me.transform.parent == null || !CoopManager.Connected) return;
         var t = me.transform;
-        W.Reset(); W.U8(Kind); W.U8(OpSeat); W.U8(_riding); W.Str(t.parent.name);
-        W.F32(t.localPosition.x); W.F32(t.localPosition.y); W.F32(t.localPosition.z);
-        W.F32(t.localRotation.x); W.F32(t.localRotation.y); W.F32(t.localRotation.z); W.F32(t.localRotation.w);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpSeat); Writer.U8(_riding); Writer.Str(t.parent.name);
+        Writer.F32(t.localPosition.x); Writer.F32(t.localPosition.y); Writer.F32(t.localPosition.z);
+        Writer.F32(t.localRotation.x); Writer.F32(t.localRotation.y); Writer.F32(t.localRotation.z); Writer.F32(t.localRotation.w);
+        CoopManager.Session.SendWorld(Writer.Span);
         _nextSeat = Time.unscaledTime + 5f;
     }
 
@@ -536,7 +536,7 @@ internal static class PlayerActions
     public static void Hook()
     {
         try { GameEvents.add_StartNewGameSceneLoad((Il2CppSystem.Action)(Action)AllOff); } // as the dragon ride: off before the scene goes
-        catch (Exception e) { Plugin.L.LogWarning("Ride scene hook: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Ride scene hook: " + e.Message); }
     }
 
     public static void Install(Harmony h) { h.PatchAll(typeof(Patches)); Hook(); }
@@ -558,7 +558,7 @@ internal static class PlayerActions
                 if (Time.time < _walkUntil) { __0 = Vector3.forward; return; } // dev: walk ahead
                 FollowInput(ref __0);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Follow: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Follow: " + e.Message); }
         }
 
         // ---- nobody is destroyed with the animal they ride ----
@@ -569,7 +569,7 @@ internal static class PlayerActions
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(PlayerCombatEntity), nameof(PlayerCombatEntity.ResetShapeshifting))]
-        private static void MyFormEnds(PlayerCombatEntity __instance) { try { BeforeDestroy(__instance.ShapeshiftingGameobject); } catch { } }
+        private static void MyFormEnds(PlayerCombatEntity __instance) { try { BeforeDestroy(__instance.ShapeshiftingGameobject); } catch (Exception exception) { Safe.Warn("Shapeshift visual", exception); } }
 
         // ---- "Ride" in the interaction menu (F) on a player in an animal form ----
 
@@ -591,9 +591,9 @@ internal static class PlayerActions
                 option.Type = BLINK.RPGBuilder.UI.NPCInteractionsPanel.NPCInteractionOptionType.Trade;
                 __instance.optionSlots?.Add(option);
                 var panel = __instance;
-                Options[option.Pointer] = () => { Ride(player); try { panel.Hide(); } catch { } };
+                Options[option.Pointer] = () => { Ride(player); try { panel.Hide(); } catch { /* the panel may already be closed */ } };
             }
-            catch (Exception e) { Plugin.L.LogWarning("Ride option: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Ride option: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -601,7 +601,7 @@ internal static class PlayerActions
         private static bool OptionClick(NPCInteractionTextOption __instance)
         {
             if (!Options.TryGetValue(__instance.Pointer, out var act)) return true;
-            try { act(); } catch (Exception e) { Plugin.L.LogWarning("Ride option: " + e.Message); }
+            try { act(); } catch (Exception e) { Plugin.ModLog.LogWarning("Ride option: " + e.Message); }
             return false;
         }
     }

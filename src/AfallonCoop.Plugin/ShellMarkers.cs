@@ -44,7 +44,7 @@ internal static class ShellMarkers
                 }
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Shell markers: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Shell markers: " + e.Message); }
     }
 
     private static HUDNavigationElement PlayerElement()

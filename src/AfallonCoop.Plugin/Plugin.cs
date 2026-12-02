@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -17,9 +18,9 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "afallon.coop";
     public const string Name = "AfallonCoop";
-    public const string Version = "0.16.7.4";
+    public const string Version = "0.16.7.5";
 
-    internal static ManualLogSource L;
+    internal static ManualLogSource ModLog;
     internal static string Dir;
 
     internal static ConfigEntry<string> CfgPlayerName;
@@ -37,7 +38,7 @@ public class Plugin : BasePlugin
 
     public override void Load()
     {
-        L = Log;
+        ModLog = Log;
         Dir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
         CfgPlayerName = Config.Bind("General", "PlayerName", "",
@@ -73,78 +74,13 @@ public class Plugin : BasePlugin
         RunInBackground();
 
         var harmony = new HarmonyLib.Harmony(Guid);
-        try { ChatBridge.Install(harmony); }
-        catch (Exception e) { L.LogError("Chat bridge failed to install: " + e); }
-        try { FxSync.Install(harmony); }
-        catch (Exception e) { L.LogError("Fx sync failed to install: " + e); }
-        try { PlayerShells.Install(harmony); }
-        catch (Exception e) { L.LogError("Player shells failed to install: " + e); }
-        try { StateSync.Install(harmony); }
-        catch (Exception e) { L.LogError("State sync failed to install: " + e); }
-        try { MobSync.Install(harmony); }
-        catch (Exception e) { L.LogError("Mob sync failed to install: " + e); }
-        try { VisualMirror.Install(harmony); }
-        catch (Exception e) { L.LogError("Visual mirror failed to install: " + e); }
-        try { GroupFrames.Install(harmony); }
-        catch (Exception e) { L.LogError("Group frames failed to install: " + e); }
-        try { Groups.Install(harmony); }
-        catch (Exception e) { L.LogError("Groups failed to install: " + e); }
-        try { EnterWorldGate.Install(harmony); }
-        catch (Exception e) { L.LogError("Enter world gate failed to install: " + e); }
-#if DEBUG
-        try { DevGameActions.Install(harmony); }
-        catch (Exception e) { L.LogError("Game action trace failed to install: " + e); }
-#endif
-        try { GroupFinder.Install(harmony); }
-        catch (Exception e) { L.LogError("Group finder failed to install: " + e); }
-        try { Trade.Install(harmony); }
-        catch (Exception e) { L.LogError("Trade failed to install: " + e); }
-        try { Inspect.Install(harmony); }
-        catch (Exception e) { L.LogError("Inspect failed to install: " + e); }
-        try { Battlegrounds.Install(harmony); BattlegroundTestArena.Install(harmony); }
-        catch (Exception e) { L.LogWarning("Battlegrounds patches: " + e.Message); }
-        try { Duel.Install(harmony); }
-        catch (Exception e) { L.LogError("Duel failed to install: " + e); }
-        try { GroupLoot.Install(harmony); }
-        catch (Exception e) { L.LogError("Group loot failed to install: " + e); }
-        try { MeterSync.Install(harmony); }
-        catch (Exception e) { L.LogError("Meter sync failed to install: " + e); }
-        try { Friends.Install(harmony); }
-        catch (Exception e) { L.LogError("Friends failed to install: " + e); }
-        try { AuctionSync.Install(harmony); }
-        catch (Exception e) { L.LogError("Auction sync failed to install: " + e); }
-        try { Corruption.Install(harmony); }
-        catch (Exception e) { L.LogError("Corruption failed to install: " + e); }
-        try { Mail.Install(harmony); }
-        catch (Exception e) { L.LogError("Mail failed to install: " + e); }
-        try { WorldRandom.Install(harmony); }
-        catch (Exception e) { L.LogError("World random patches failed: " + e); }
-        try { WorldRules.Install(harmony); }
-        catch (Exception e) { L.LogError("World rules failed to install: " + e); }
-        try { WorldQuests.Install(harmony); }
-        catch (Exception e) { L.LogError("World quests failed to install: " + e); }
-        try { Housing.Install(harmony); }
-        catch (Exception e) { L.LogError("Housing failed to install: " + e); }
-        try { QuestShare.Install(harmony); }
-        catch (Exception e) { L.LogError("Quest share failed to install: " + e); }
-        try { PlayerActions.Install(harmony); }
-        catch (Exception e) { L.LogError("Player actions failed to install: " + e); }
-        try { FlightVisual.Install(harmony); }
-        catch (Exception e) { L.LogError("Flight visual failed to install: " + e); }
-        try { BossPhases.Install(harmony); }
-        catch (Exception e) { L.LogError("Boss phases failed to install: " + e); }
-        try { BossSync.Install(harmony); }
-        catch (Exception e) { L.LogError("Boss sync failed to install: " + e); }
-#if DEBUG // traces and the dev bridge's tools: dev builds only (the hooks sit on hot combat calls)
-        try { harmony.PatchAll(typeof(BossTrace.Patches)); }
-        catch (Exception e) { L.LogError("Boss trace failed to install: " + e); }
-        try { DevCastTrace.Install(harmony); }
-        catch (Exception e) { L.LogError("Cast trace failed to install: " + e); }
-#endif
+        CoopModules.RegisterAll();
+        WorldRouter.RegisterAll();
+        CoopModules.InstallAll(harmony);
 
         ClassInjector.RegisterTypeInIl2Cpp<CoopRuntime>();
         AddComponent<CoopRuntime>();
-        L.LogInfo($"{Name} {Version} loaded. Game build {GameInfo.BuildGuid}, pid {System.Diagnostics.Process.GetCurrentProcess().Id}");
+        ModLog.LogInfo($"{Name} {Version} loaded. Game build {GameInfo.BuildGuid}, pid {System.Diagnostics.Process.GetCurrentProcess().Id}");
     }
 
     private delegate void SetBoolICall(bool value);
@@ -156,9 +92,9 @@ public class Plugin : BasePlugin
         {
             var set = IL2CPP.ResolveICall<SetBoolICall>("UnityEngine.Application::set_runInBackground");
             set(true);
-            L.LogInfo("runInBackground = true");
+            ModLog.LogInfo("runInBackground = true");
         }
-        catch (Exception e) { L.LogWarning("Could not enable runInBackground: " + e.Message); }
+        catch (Exception e) { ModLog.LogWarning("Could not enable runInBackground: " + e.Message); }
     }
 }
 
@@ -172,21 +108,44 @@ public class CoopRuntime : MonoBehaviour
     private void OnApplicationQuit() => Safe.Run(CoopManager.Shutdown);
 }
 
-/// <summary>Never let a mod exception escape into the game loop; log it at most every 2 s.</summary>
+/// <summary>
+/// Never let a mod exception escape into the game loop. Each distinct failure is logged at most every 2 s, so one
+/// noisy subsystem cannot hide a different one (the old single timer did exactly that).
+/// </summary>
 internal static class Safe
 {
-    private static float _lastErrorLog;
+    private const float RepeatAfter = 2f;
+    private const int MaxRemembered = 64;
+    private static readonly Dictionary<string, float> LastLog = new();
 
     public static void Run(Action a)
     {
         try { a(); }
         catch (Exception e)
         {
-            if (Time.unscaledTime - _lastErrorLog > 2f)
-            {
-                _lastErrorLog = Time.unscaledTime;
-                Plugin.L.LogError(e);
-            }
+            if (!ShouldLog(e.GetType().Name + ": " + e.Message)) return;
+            Plugin.ModLog.LogError(e);
         }
+    }
+
+    /// <summary>
+    /// A caught failure that leaves co-op state or data behind: logged as a warning, throttled like <see cref="Run"/>.
+    /// For failures that are expected (an optional game object, a UI that is closing) use a plain
+    /// <c>catch { /* reason */ }</c> instead, so this stays a signal.
+    /// </summary>
+    public static void Warn(string context, Exception e)
+    {
+        string message = context + ": " + e.GetType().Name + ": " + e.Message;
+        if (!ShouldLog(message)) return;
+        Plugin.ModLog.LogWarning(context + ": " + e.Message);
+    }
+
+    private static bool ShouldLog(string key)
+    {
+        float now = Time.unscaledTime;
+        if (LastLog.TryGetValue(key, out var at) && now - at < RepeatAfter) return false;
+        if (LastLog.Count >= MaxRemembered) LastLog.Clear();
+        LastLog[key] = now;
+        return true;
     }
 }

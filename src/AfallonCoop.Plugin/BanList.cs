@@ -25,7 +25,7 @@ internal static class BanList
                 if (File.Exists(FilePath))
                     foreach (var l in File.ReadAllLines(FilePath)) { var f = l.Split('\t'); if (f.Length >= 2 && f[0].Length > 0) _names[f[0]] = f[1]; }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Ban list: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Ban list: " + e.Message); }
             return _names;
         }
     }
@@ -34,7 +34,7 @@ internal static class BanList
     {
         var lines = new List<string>();
         foreach (var kv in Names) lines.Add(kv.Key + "\t" + kv.Value.Replace('\t', ' ').Replace('\n', ' '));
-        try { File.WriteAllLines(FilePath, lines); } catch (Exception e) { Plugin.L.LogWarning("Ban list: " + e.Message); }
+        try { File.WriteAllLines(FilePath, lines); } catch (Exception e) { Plugin.ModLog.LogWarning("Ban list: " + e.Message); }
     }
 
     public static IReadOnlyDictionary<string, string> All => Names;

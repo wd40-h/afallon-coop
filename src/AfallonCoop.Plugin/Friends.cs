@@ -24,9 +24,9 @@ internal static class Friends
     private static readonly List<Friend> List = new();
     private static string _loadedFor; // friends are per character, as in WoW
     private static string Me => GameInfo.Character?.CharacterName ?? "";
-    private static string FilePath => Path.Combine(BepInEx.Paths.ConfigPath, "AfallonCoop.friends." + Safe(Me) + ".txt");
+    private static string FilePath => Path.Combine(BepInEx.Paths.ConfigPath, "AfallonCoop.friends." + SafeName(Me) + ".txt");
 
-    private static string Safe(string n)
+    private static string SafeName(string n)
     {
         foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
         return n;
@@ -59,13 +59,13 @@ internal static class Friends
                 if (f.Length >= 4 && f[0].Length > 0) List.Add(new Friend { Key = f[0], Name = f[1], Level = int.TryParse(f[2], out var lv) ? lv : 0, Class = f[3] });
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Friends: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Friends: " + e.Message); }
     }
 
     private static void Save()
     {
         try { File.WriteAllLines(FilePath, List.ConvertAll(f => string.Join("\t", f.Key, f.Name, f.Level, f.Class))); }
-        catch (Exception e) { Plugin.L.LogWarning("Friends: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Friends: " + e.Message); }
     }
 
     private static string ClassName(int id)
@@ -132,7 +132,7 @@ internal static class Friends
 
     private static void RefreshWindow()
     {
-        try { var w = UnityEngine.Object.FindObjectOfType<AdventurerFriendsPanel>(true); if (w != null && w.IsOpen()) w.Refresh(); } catch { }
+        try { var w = UnityEngine.Object.FindObjectOfType<AdventurerFriendsPanel>(true); if (w != null && w.IsOpen()) w.Refresh(); } catch { /* the window is closed */ }
     }
 
     // ---------------- the window ----------------
@@ -262,7 +262,7 @@ internal static class Friends
         private static void Listed(bool __0, string __1, Il2CppSystem.Collections.Generic.List<FriendListing> __result)
         {
             try { if (__result != null && CoopManager.Session != null) AddRows(__0, __1, __result); }
-            catch (Exception e) { Plugin.L.LogWarning("Friends list: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Friends list: " + e.Message); }
         }
 
         /// <summary>A player's row button: the game would look for an adventurer behind it.</summary>
@@ -277,14 +277,14 @@ internal static class Friends
                 bool online = row.player != 255;
                 __instance.ActionButton.interactable = __1 ? online && !__0.IsFriend : CannotInvite(__0.Key) == null;
             }
-            catch { }
+            catch { /* the row is gone */ }
         }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(AdventurerFriendsPanel), nameof(AdventurerFriendsPanel.Act))]
         private static bool Acted(AdventurerFriendsPanel __instance, int __0)
         {
-            try { return !Act(__instance, __0); } catch (Exception e) { Plugin.L.LogWarning("Friends: " + e.Message); return true; }
+            try { return !Act(__instance, __0); } catch (Exception e) { Plugin.ModLog.LogWarning("Friends: " + e.Message); return true; }
         }
 
         /// <summary>The game's invite check, for a player's row (it would look for an adventurer).</summary>
@@ -319,7 +319,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriendsPanel), nameof(AdventurerFriendsPanel.Update))]
         private static void PanelUpdate(AdventurerFriendsPanel __instance)
         {
-            try { if (Rows.Count > 0 && __instance.IsOpen()) RightClick(__instance); } catch { }
+            try { if (Rows.Count > 0 && __instance.IsOpen()) RightClick(__instance); } catch { /* the panel is rebuilding */ }
         }
 
         /// <summary>"Add Friend" in the interaction menu (F) on a player: that player (not the shell's template).</summary>
@@ -329,7 +329,7 @@ internal static class Friends
         {
             if (CoopManager.Session == null || !PlayerShells.TryGetPlayer(__instance.entity, out var player)) return true;
             Toggle(player);
-            try { __instance.Hide(); } catch { }
+            try { __instance.Hide(); } catch { /* the panel may already be closed */ }
             return false;
         }
 
@@ -345,7 +345,7 @@ internal static class Friends
                     if (o != null && o.Type == BLINK.RPGBuilder.UI.NPCInteractionsPanel.NPCInteractionOptionType.AddFriend && o.OptionText != null)
                         o.OptionText.text = IsFriend(player) ? "Remove Friend" : "Add Friend";
             }
-            catch { }
+            catch { /* the option is gone */ }
         }
 
         [HarmonyPrefix]

@@ -18,11 +18,11 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Duel
 {
-    public const byte Kind = 19;
+    public const byte Kind = (byte)WorldKind.Duel;
     private const byte OpAsk = 1, OpAnswer = 2, OpHit = 3, OpLost = 4, OpCancel = 5;
     private const string WinsFormat = "{0} wins the duel!";
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static byte _opponent = 255;      // the player I duel (or asked, or was asked by)
     private static bool _fromNet;             // an end told by the other side: not told back
     private static (byte from, float at)? _asked;
@@ -42,9 +42,9 @@ internal static class Duel
 
     private static void Send(byte op, byte to, Action<NetWriter> body = null)
     {
-        W.Reset(); W.U8(Kind); W.U8(op); W.U8(to);
-        body?.Invoke(W);
-        CoopManager.Session?.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(op); Writer.U8(to);
+        body?.Invoke(Writer);
+        CoopManager.Session?.SendWorld(Writer.Span);
     }
 
     /// <summary>"Duel" on a player: they are asked.</summary>
@@ -110,7 +110,7 @@ internal static class Duel
             _opponent = 255;
             return;
         }
-        Plugin.L.LogInfo($"Duel with #{player} started");
+        Plugin.ModLog.LogInfo($"Duel with #{player} started");
     }
 
     /// <summary>A hit of mine on the opponent's shell: theirs to take. True = handled (not applied here).</summary>
@@ -129,7 +129,7 @@ internal static class Duel
         if (from != _opponent || me == null || shell == null || Service == null || !Service.Fighting) return;
         // through the game's TakeDamage: its duel rules allow it (both duelists) and stop it at the last point of health
         float before = CombatUtilities.GetCurrentStatValue(me, stat);
-        Plugin.L.LogInfo($"Duel: hit {amount:0.#} from #{from}, health {before:0}");
+        Plugin.ModLog.LogInfo($"Duel: hit {amount:0.#} from #{from}, health {before:0}");
         me.TakeDamage(new CombatCalculations.DamageResult { caster = shell, target = me, DamageAmount = amount, IsAutoAttack = auto, IsDamageOverTime = dot, DamageActionType = "" }, null, stat);
     }
 
@@ -144,7 +144,7 @@ internal static class Duel
             if (theyLost && shell != null) svc.Finish(shell, WinsFormat);
             else svc.Cancel(string.IsNullOrEmpty(message) ? "Duel cancelled." : message);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Duel end: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Duel end: " + e.Message); }
         finally { _fromNet = false; _opponent = 255; }
     }
 
@@ -181,7 +181,7 @@ internal static class Duel
                 __instance.Hide();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Duel menu: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Duel menu: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -202,9 +202,9 @@ internal static class Duel
                 option.Type = BLINK.RPGBuilder.UI.NPCInteractionsPanel.NPCInteractionOptionType.Trade; // its icon
                 __instance.optionSlots?.Add(option);
                 var panel = __instance;
-                Options[option.Pointer] = () => { Ask(player); try { panel.Hide(); } catch { } };
+                Options[option.Pointer] = () => { Ask(player); try { panel.Hide(); } catch { /* the panel may already be closed */ } };
             }
-            catch (Exception e) { Plugin.L.LogWarning("Duel option: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Duel option: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -212,7 +212,7 @@ internal static class Duel
         private static bool OptionClick(NPCInteractionTextOption __instance)
         {
             if (!Options.TryGetValue(__instance.Pointer, out var act)) return true;
-            try { act(); } catch (Exception e) { Plugin.L.LogWarning("Duel option: " + e.Message); }
+            try { act(); } catch (Exception e) { Plugin.ModLog.LogWarning("Duel option: " + e.Message); }
             return false;
         }
 
@@ -245,7 +245,7 @@ internal static class Duel
                 else if (__0 == null) Send(OpCancel, other, w => w.Str(__1 ?? ""));
                 _opponent = 255;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Duel end: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Duel end: " + e.Message); }
         }
 
         /// <summary>The duel's texts name a shell by its template: the player's name.</summary>
@@ -267,7 +267,7 @@ internal static class Duel
         private static bool ShellTarget(MobCombatEntity __instance, CombatEntity __0)
         {
             if (!PlayerShells.TryGetPlayer(__instance, out _)) return true;
-            try { __instance.CurrentTarget = __0; } catch { }
+            try { __instance.CurrentTarget = __0; } catch (Exception exception) { Safe.Warn("Player shell target", exception); }
             return false;
         }
     }

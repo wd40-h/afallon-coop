@@ -27,9 +27,9 @@ public sealed class SteamTransport : ITransport
 
     public bool IsServer { get; }
     public string Description { get; }
-    public event Action<int> Connected;
-    public event Action<int, string> Disconnected;
-    public event Action<int, ReadOnlyMemory<byte>> Received;
+    public event Action<int>? Connected;
+    public event Action<int, string>? Disconnected;
+    public event Action<int, ReadOnlyMemory<byte>>? Received;
 
     private SteamTransport(bool server, string description)
     {

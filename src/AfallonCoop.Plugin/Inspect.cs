@@ -18,9 +18,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Inspect
 {
-    public const byte Kind = 18;
+    public const byte Kind = (byte)WorldKind.Inspect;
     private const byte OpAsk = 1, OpAnswer = 2, OpAskBot = 3, OpAnswerBot = 4;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static byte _asked = 255;
     private static uint _askedBot;
 
@@ -31,8 +31,8 @@ internal static class Inspect
         uint id = MobSync.NetIdOfCopy(copy);
         if (s == null || id == 0 || !MobSync.TryGetCopyOwner(copy, out var owner)) return;
         _askedBot = id;
-        W.Reset(); W.U8(Kind); W.U8(OpAskBot); W.U8(owner); W.U32(id);
-        s.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAskBot); Writer.U8(owner); Writer.U32(id);
+        s.SendWorld(Writer.Span);
     }
 
     /// <summary>Ask a player for what the inspect window shows.</summary>
@@ -41,8 +41,8 @@ internal static class Inspect
         var s = CoopManager.Session;
         if (s == null) return;
         _asked = player;
-        W.Reset(); W.U8(Kind); W.U8(OpAsk); W.U8(player);
-        s.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAsk); Writer.U8(player);
+        s.SendWorld(Writer.Span);
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -73,9 +73,9 @@ internal static class Inspect
         for (int i = 0; i < ids.Count; i++) armor.Add((ids[i], slots[i], data[i]));
         var weapons = new List<(int id, int data)>();
         for (int i = 0; i < weaponIds.Count; i++) weapons.Add((weaponIds[i], weaponData[i]));
-        W.Reset(); W.U8(Kind); W.U8(OpAnswerBot); W.U8(to); W.U32(netId);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAnswerBot); Writer.U8(to); Writer.U32(netId);
         WriteGear(bot, armor, weapons);
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void Answer(byte to)
@@ -83,22 +83,22 @@ internal static class Inspect
         var p = GameInfo.Player;
         var cd = GameInfo.Character;
         if (p == null || cd == null) return;
-        W.Reset(); W.U8(Kind); W.U8(OpAnswer); W.U8(to);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAnswer); Writer.U8(to);
         // each piece with its own data (random stats, enchantment, sockets) and its slot: shown there as it is
         var armor = new List<(int id, int slot, int data)>();
         if (cd.ArmorPiecesEquipped != null) foreach (var a in cd.ArmorPiecesEquipped) if (a != null && a.itemID > 0) armor.Add((a.itemID, MobSync.SlotCode(a.armorSlotName), a.itemDataID));
         var weapons = new List<(int id, int data)>();
         if (cd.WeaponsEquipped != null) foreach (var w in cd.WeaponsEquipped) weapons.Add(w != null ? (w.itemID, w.itemDataID) : (-1, -1));
         WriteGear(p, armor, weapons);
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>Equipment with each piece's data, then the non-vital stats (health, mana...: followed all the time).</summary>
     private static void WriteGear(CombatEntity of, List<(int id, int slot, int data)> armor, List<(int id, int data)> weapons)
     {
         byte[] Data(int id) => id >= 0 ? ItemData.Write(id) ?? Array.Empty<byte>() : Array.Empty<byte>();
-        W.U8((byte)armor.Count); foreach (var x in armor) { W.I32(x.id); W.I32(x.slot); W.Blob(Data(x.data)); }
-        W.U8((byte)weapons.Count); foreach (var x in weapons) { W.I32(x.id); W.Blob(Data(x.data)); }
+        Writer.U8((byte)armor.Count); foreach (var x in armor) { Writer.I32(x.id); Writer.I32(x.slot); Writer.Blob(Data(x.data)); }
+        Writer.U8((byte)weapons.Count); foreach (var x in weapons) { Writer.I32(x.id); Writer.Blob(Data(x.data)); }
         var stats = new List<(int id, float cur, float max)>();
         try
         {
@@ -110,10 +110,10 @@ internal static class Inspect
                 stats.Add((id, CombatUtilities.GetCurrentStatValue(of, id), CombatUtilities.GetMaxStatValue(of, id)));
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Inspect stats: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Inspect stats: " + e.Message); }
         int n = Math.Min(stats.Count, 255);
-        W.U8((byte)n);
-        for (int i = 0; i < n; i++) { W.I32(stats[i].id); W.F32(stats[i].cur); W.F32(stats[i].max); }
+        Writer.U8((byte)n);
+        for (int i = 0; i < n; i++) { Writer.I32(stats[i].id); Writer.F32(stats[i].cur); Writer.F32(stats[i].max); }
     }
 
     private static void Show(byte from, ref NetReader r)
@@ -150,7 +150,7 @@ internal static class Inspect
             }
             UIEvents.Instance.OnShowNpcInspectPanel(target);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Inspect: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Inspect: " + e.Message); }
     }
 
     private static MobCombatEntity _shown;
@@ -166,7 +166,7 @@ internal static class Inspect
             var panel = _panel;
             if (panel != null && panel.IsOpen() && panel.InspectedEntity != null && panel.InspectedEntity.Pointer == _shown.Pointer) return;
         }
-        catch { }
+        catch { /* the window is closed */ }
         if (MobSync.IsCopy(_shown)) MobSync.ForgetItemData(_shown); // the data made for the window goes: not worn without it
         _shown = null;
         ItemData.DropTemps("inspect");
@@ -194,7 +194,7 @@ internal static class Inspect
                 if (p.npcIcon != null && icon != null) p.npcIcon.sprite = icon;
             }
         }
-        catch { }
+        catch { /* the class is optional */ }
         if (p.npcLevelText != null) p.npcLevelText.text = $"Level: {info.Level}  {race} {cls}".TrimEnd();
     }
 
@@ -218,7 +218,7 @@ internal static class Inspect
                 __instance.Hide();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Inspect menu: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Inspect menu: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -252,14 +252,14 @@ internal static class Inspect
                 option.Type = gear;
                 slots.Add(option);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Inspect option: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Inspect option: " + e.Message); }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(NpcInspectPanel), nameof(NpcInspectPanel.Refresh))]
         private static void Refreshed(NpcInspectPanel __instance)
         {
-            try { Header(__instance); } catch (Exception e) { Plugin.L.LogWarning("Inspect header: " + e.Message); }
+            try { Header(__instance); } catch (Exception e) { Plugin.ModLog.LogWarning("Inspect header: " + e.Message); }
         }
 
         /// <summary>The same from the interaction menu (F).</summary>
@@ -276,7 +276,7 @@ internal static class Inspect
                 __instance.Hide();
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Inspect interaction: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Inspect interaction: " + e.Message); return true; }
         }
     }
 }

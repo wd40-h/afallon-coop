@@ -23,18 +23,18 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class AuctionSync
 {
-    public const byte Kind = 22;
+    public const byte Kind = (byte)WorldKind.Auction;
     private const byte OpListings = 1, OpPost = 2, OpBuy = 3, OpBid = 4, OpCancel = 5, OpMail = 6, OpMailAck = 7, OpBrowsing = 8;
     private const int HostOwner = -9, FirstRemote = -10;
     private const int ChunkSize = 60;
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static AuctionMarket Market { get { try { return AuctionHouseService.Instance?.Market; } catch { return null; } } }
     private static bool IsClient => CoopManager.Connected && CoopManager.Session != null && !CoopManager.Session.IsHost;
 
     private static void Send()
     {
-        CoopManager.Session?.SendWorld(W.Span);
+        CoopManager.Session?.SendWorld(Writer.Span);
     }
 
     // ================= host =================
@@ -43,10 +43,10 @@ internal static class AuctionSync
     private static readonly List<Owner> Owners = new();
     private static string _ownersFor;
     private static string HostChar => GameInfo.Character?.CharacterName ?? "";
-    private static string OwnersFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-players.{Safe(HostChar)}.txt");
-    private static string PendingFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-mail.{Safe(HostChar)}.txt");
+    private static string OwnersFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-players.{SafeName(HostChar)}.txt");
+    private static string PendingFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-mail.{SafeName(HostChar)}.txt");
 
-    private static string Safe(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n; }
+    private static string SafeName(string n) { foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_'); return n; }
 
     private static void LoadOwners()
     {
@@ -58,13 +58,13 @@ internal static class AuctionSync
             if (File.Exists(OwnersFile))
                 foreach (var l in File.ReadAllLines(OwnersFile)) { var f = l.Split('\t'); if (f.Length >= 3 && int.TryParse(f[1], out var id)) Owners.Add(new Owner { Key = f[0], Id = id, Name = f[2] }); }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Auction owners: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Auction owners: " + e.Message); }
     }
 
     private static void SaveOwners()
     {
         try { File.WriteAllLines(OwnersFile, Owners.ConvertAll(o => $"{o.Key}\t{o.Id}\t{o.Name}")); }
-        catch (Exception e) { Plugin.L.LogWarning("Auction owners: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Auction owners: " + e.Message); }
     }
 
     private static bool IsRemote(int owner) => owner <= FirstRemote;
@@ -146,21 +146,21 @@ internal static class AuctionSync
         _snapshot++;
         for (int c = 0; c < chunks; c++)
         {
-            W.Reset(); W.U8(Kind); W.U8(OpListings); W.I32(_snapshot); W.U16((ushort)c); W.U16((ushort)chunks); W.F64(m.Clock);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpListings); Writer.I32(_snapshot); Writer.U16((ushort)c); Writer.U16((ushort)chunks); Writer.F64(m.Clock);
             if (c == 0)
             {
                 // owners: the host and every known player (their session id when here, so each finds itself)
-                W.U8((byte)Math.Min(Owners.Count + 1, 255));
-                W.I32(HostOwner); W.Str(Groups.Name(s.LocalId)); W.U8(s.LocalId);
-                foreach (var o in Owners) { W.I32(o.Id); W.Str(o.Name); W.U8(PlayerOf(o.Id)); }
+                Writer.U8((byte)Math.Min(Owners.Count + 1, 255));
+                Writer.I32(HostOwner); Writer.Str(Groups.Name(s.LocalId)); Writer.U8(s.LocalId);
+                foreach (var o in Owners) { Writer.I32(o.Id); Writer.Str(o.Name); Writer.U8(PlayerOf(o.Id)); }
             }
             int from = c * ChunkSize, to = Math.Min(list.Count, from + ChunkSize);
-            W.U8((byte)(to - from));
+            Writer.U8((byte)(to - from));
             for (int i = from; i < to; i++)
             {
                 var l = list[i];
-                W.I64(l.ID); W.I32(l.Seller == -1 ? HostOwner : l.Seller); W.I32(l.ItemID); W.I32(l.Quantity); W.I32(l.UnitPrice);
-                W.I32(l.StartingBid); W.I32(l.Bidder == -1 ? HostOwner : l.Bidder); W.I32(l.CurrentBid); W.I32(l.Deposit); W.F64(l.Expires);
+                Writer.I64(l.ID); Writer.I32(l.Seller == -1 ? HostOwner : l.Seller); Writer.I32(l.ItemID); Writer.I32(l.Quantity); Writer.I32(l.UnitPrice);
+                Writer.I32(l.StartingBid); Writer.I32(l.Bidder == -1 ? HostOwner : l.Bidder); Writer.I32(l.CurrentBid); Writer.I32(l.Deposit); Writer.F64(l.Expires);
             }
             Send();
         }
@@ -188,7 +188,7 @@ internal static class AuctionSync
                 };
                 m.State.Listings.Add(l);
                 Bump(m);
-                Plugin.L.LogInfo($"Auction: {NameOf(owner)} posted #{item} x{count} at {price}");
+                Plugin.ModLog.LogInfo($"Auction: {NameOf(owner)} posted #{item} x{count} at {price}");
                 return;
             }
             case OpBuy:
@@ -200,7 +200,7 @@ internal static class AuctionSync
                 for (int i = 0; i < n; i++) { var line = new AuctionQuoteLine { ListingID = r.I64(), Quantity = r.I32(), UnitPrice = r.I32() }; q.Lines.Add(line); total += (long)line.Quantity * line.UnitPrice; }
                 q.Total = total;
                 if (!m.Buy(q, out err)) Refund(owner, paid, "Purchase failed: " + err);
-                else Plugin.L.LogInfo($"Auction: {NameOf(owner)} bought for {total}");
+                else Plugin.ModLog.LogInfo($"Auction: {NameOf(owner)} bought for {total}");
                 Bump(m);
                 return;
             }
@@ -228,7 +228,7 @@ internal static class AuctionSync
 
     private static void Bump(AuctionMarket m)
     {
-        try { m.Revision = m.Revision + 1; } catch { }
+        try { m.Revision = m.Revision + 1; } catch { /* the market is gone; its revision no longer matters */ }
         _nextListings = 0f; // the listings go out at once
         _urgent = true;
     }
@@ -249,7 +249,7 @@ internal static class AuctionSync
         var key = Owners.Find(o => o.Id == owner)?.Key ?? "";
         string id = Guid.NewGuid().ToString("N");
         try { File.AppendAllLines(PendingFile, new[] { string.Join("	", id, key, itemId, count, gold, PackText(subject), data != null ? Convert.ToBase64String(data) : "") }); }
-        catch (Exception e) { Plugin.L.LogWarning("Auction mail kept: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Auction mail kept: " + e.Message); }
         _nextListings = 0f; // DeliverWaiting at once
     }
 
@@ -278,7 +278,7 @@ internal static class AuctionSync
                 lines.Add(string.Join("	", Guid.NewGuid().ToString("N"), key, l.item, l.count, l.gold, PackText(subject), l.data != null && l.data.Length > 0 ? Convert.ToBase64String(l.data) : ""));
             File.AppendAllLines(PendingFile, lines);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Mail kept: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mail kept: " + e.Message); }
         _nextListings = 0f; // DeliverWaiting at once
     }
 
@@ -297,7 +297,7 @@ internal static class AuctionSync
             {
                 AuctionDelivery last = null;
                 foreach (var d in m.State.Deliveries) if (d != null && d.Owner == -1 && d.ItemID == item && d.Subject == subject && (last == null || d.ID > last.ID)) last = d;
-                if (last != null) { last.Gold += gold; try { m.Revision = m.Revision + 1; } catch { } }
+                if (last != null) { last.Gold += gold; try { m.Revision = m.Revision + 1; } catch { /* the market is gone */ } }
                 else m.DeliverGold(-1, gold, subject);
             }
             return;
@@ -306,7 +306,7 @@ internal static class AuctionSync
         long id = 1;
         foreach (var d in m.State.Deliveries) if (d != null && d.ID >= id) id = d.ID + 1;
         m.State.Deliveries.Add(new AuctionDelivery { ID = id, Owner = -1, ItemID = -1, ItemDataID = -1, Subject = subject, SentAt = m.Clock });
-        try { m.Revision = m.Revision + 1; } catch { }
+        try { m.Revision = m.Revision + 1; } catch { /* the market is gone */ }
     }
 
     /// <summary>A letter's text in one field of a line (it may hold line breaks and tabs).</summary>
@@ -315,7 +315,7 @@ internal static class AuctionSync
 
     private static void SendMail(byte to, string id, int itemId, int count, long gold, string subject, byte[] data)
     {
-        W.Reset(); W.U8(Kind); W.U8(OpMail); W.U8(to); W.Str(id); W.I32(itemId); W.I32(count); W.I64(gold); W.Str(subject ?? ""); W.Blob(data ?? Array.Empty<byte>());
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpMail); Writer.U8(to); Writer.Str(id); Writer.I32(itemId); Writer.I32(count); Writer.I64(gold); Writer.Str(subject ?? ""); Writer.Blob(data ?? Array.Empty<byte>());
         Send();
     }
 
@@ -349,7 +349,7 @@ internal static class AuctionSync
                 SendMail(to, f[0], int.Parse(f[2]), int.Parse(f[3]), long.Parse(f[4]), UnpackText(f[5]), f[6].Length > 0 ? Convert.FromBase64String(f[6]) : null);
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Auction mail: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Auction mail: " + e.Message); }
     }
 
     /// <summary>Host: that mail is in the player's mailbox: no longer kept.</summary>
@@ -363,7 +363,7 @@ internal static class AuctionSync
             if (keep.Count == 0) File.Delete(PendingFile); else File.WriteAllLines(PendingFile, keep);
             SentAt.Remove(id);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Auction mail: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Auction mail: " + e.Message); }
     }
 
     private static void RemoveData(int dataId)
@@ -381,7 +381,7 @@ internal static class AuctionSync
                     return;
                 }
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Auction item data", exception); }
     }
 
     // ================= client =================
@@ -415,11 +415,11 @@ internal static class AuctionSync
     {
         if (!GameInfo.InWorld) _worldSince = -1f; else if (_worldSince < 0f) _worldSince = Time.unscaledTime;
         bool browsing = false;
-        try { browsing = AuctionHousePanel.Instance != null && AuctionHousePanel.Instance.IsOpen(); } catch { }
+        try { browsing = AuctionHousePanel.Instance != null && AuctionHousePanel.Instance.IsOpen(); } catch { /* the auction panel is not up */ }
         if (browsing != _browsing)
         {
             _browsing = browsing; // the host keeps my view fresh while I look
-            W.Reset(); W.U8(Kind); W.U8(OpBrowsing); W.Bool(browsing);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpBrowsing); Writer.Bool(browsing);
             Send();
         }
         var m = Market;
@@ -467,14 +467,14 @@ internal static class AuctionSync
         _mirror = list;
         m.State.Listings = _mirror;
         m.Clock = HostClock;
-        try { m.Revision = m.Revision + 1; } catch { }
+        try { m.Revision = m.Revision + 1; } catch { /* the market is gone */ }
     }
 
     /// <summary>The session is over: this character's own listings are back.</summary>
     public static void Reset()
     {
         var m = Market;
-        if (m != null && _own != null) try { m.State.Listings = _own; m.Revision = m.Revision + 1; } catch { }
+        if (m != null && _own != null) try { m.State.Listings = _own; m.Revision = m.Revision + 1; } catch { /* the market is gone */ }
         _own = null; _mirror = null; _hostClockAt = -1f; Names.Clear(); Owners.Clear(); _ownersFor = null; _sentRevision = int.MinValue; _browsing = false; Browsing.Clear(); SentAt.Clear(); _pendingStamp = default; _pendingLines = Array.Empty<string>();
     }
 
@@ -482,20 +482,20 @@ internal static class AuctionSync
 
     private static readonly HashSet<string> Received = new(); // mail ids already in the mailbox (a repeat is only acknowledged)
     private static string _receivedFor;
-    private static string ReceivedFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-received.{Safe(HostChar)}.txt");
+    private static string ReceivedFile => Path.Combine(BepInEx.Paths.ConfigPath, $"AfallonCoop.auction-received.{SafeName(HostChar)}.txt");
 
     private static void LoadReceived()
     {
         if (_receivedFor == HostChar) return;
         _receivedFor = HostChar; Received.Clear();
-        try { if (File.Exists(ReceivedFile)) foreach (var l in File.ReadAllLines(ReceivedFile)) if (l.Length > 0) Received.Add(l); } catch { }
+        try { if (File.Exists(ReceivedFile)) foreach (var l in File.ReadAllLines(ReceivedFile)) if (l.Length > 0) Received.Add(l); } catch (Exception exception) { Safe.Warn("Auction received mail", exception); }
     }
 
     private static void OnMail(ref NetReader r)
     {
         byte to = r.U8(); string id = r.Str();
         int item = r.I32(), count = r.I32(); long gold = r.I64(); string subject = r.Str(); var data = r.Blob();
-        Plugin.L.LogInfo($"Auction mail in: to {to} id {id} item {item} x{count} gold {gold} data {data.Length}");
+        Plugin.ModLog.LogInfo($"Auction mail in: to {to} id {id} item {item} x{count} gold {gold} data {data.Length}");
         var m = Market;
         if (to != CoopManager.Session.LocalId || !MailReady(m)) return; // not ready: it comes again
         LoadReceived();
@@ -503,11 +503,11 @@ internal static class AuctionSync
         {
             Deliver(m, item, count, gold, subject, data); // throws: not acknowledged, the host sends it again
             Received.Add(id);
-            try { File.AppendAllLines(ReceivedFile, new[] { id }); } catch { }
+            try { File.AppendAllLines(ReceivedFile, new[] { id }); } catch (Exception exception) { Safe.Warn("Auction received mail", exception); }
             AfallonCoop.Plugin.Mail.Arrived(subject);
-            Plugin.L.LogInfo($"Auction: mail '{subject}' (item #{item} x{count}, gold {gold})");
+            Plugin.ModLog.LogInfo($"Auction: mail '{subject}' (item #{item} x{count}, gold {gold})");
         }
-        W.Reset(); W.U8(Kind); W.U8(OpMailAck); W.Str(id);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpMailAck); Writer.Str(id);
         Send();
     }
 
@@ -523,7 +523,7 @@ internal static class AuctionSync
         byte[] data = source.DataID >= 0 ? ItemData.Write(source.DataID) : null;
         if (!m.RemoveFromBag(-1, source, count)) { error = "The item is no longer in your bags."; return false; }
         m.ChangeGold(-1, -deposit);
-        W.Reset(); W.U8(Kind); W.U8(OpPost); W.I32(source.ItemID); W.I32(count); W.I32(unitPrice); W.I32(startingBid); W.I32(minutes); W.I32(deposit); W.Blob(data ?? Array.Empty<byte>());
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpPost); Writer.I32(source.ItemID); Writer.I32(count); Writer.I32(unitPrice); Writer.I32(startingBid); Writer.I32(minutes); Writer.I32(deposit); Writer.Blob(data ?? Array.Empty<byte>());
         Send();
         return true;
     }
@@ -536,8 +536,8 @@ internal static class AuctionSync
         long charge = Math.Max(0, quote.Total - ownBids);
         if (m.Balance(-1) < charge) { error = "Not enough gold."; return false; }
         m.ChangeGold(-1, -charge);
-        W.Reset(); W.U8(Kind); W.U8(OpBuy); W.I64(charge); W.U8((byte)Math.Min(quote.Lines.Count, 255));
-        foreach (var line in quote.Lines) { W.I64(line.ListingID); W.I32(line.Quantity); W.I32(line.UnitPrice); }
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpBuy); Writer.I64(charge); Writer.U8((byte)Math.Min(quote.Lines.Count, 255));
+        foreach (var line in quote.Lines) { Writer.I64(line.ListingID); Writer.I32(line.Quantity); Writer.I32(line.UnitPrice); }
         Send();
         return true;
     }
@@ -551,14 +551,14 @@ internal static class AuctionSync
         long pay = amount - (l.Bidder == -1 ? l.CurrentBid : 0);
         if (m.Balance(-1) < pay) { error = "Not enough gold."; return false; }
         m.ChangeGold(-1, -pay);
-        W.Reset(); W.U8(Kind); W.U8(OpBid); W.I64(id); W.I32(amount); W.I64(pay);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpBid); Writer.I64(id); Writer.I32(amount); Writer.I64(pay);
         Send();
         return true;
     }
 
     private static bool ClientCancel(long id)
     {
-        W.Reset(); W.U8(Kind); W.U8(OpCancel); W.I64(id);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpCancel); Writer.I64(id);
         Send();
         return true;
     }
@@ -676,7 +676,7 @@ internal static class AuctionSync
             var m = Market;
             if (m == null || _mirror == null || _own == null) return;
             _saving = true;
-            try { m.State.Listings = _own; } catch { }
+            try { m.State.Listings = _own; } catch (Exception exception) { Safe.Warn("Auction save", exception); }
         }
 
         [HarmonyPostfix]
@@ -684,7 +684,7 @@ internal static class AuctionSync
         private static void SaveOwnDone()
         {
             var m = Market;
-            if (m != null && _mirror != null && _saving) try { m.State.Listings = _mirror; } catch { }
+            if (m != null && _mirror != null && _saving) try { m.State.Listings = _mirror; } catch (Exception exception) { Safe.Warn("Auction save restore", exception); }
             _saving = false;
         }
 
@@ -781,7 +781,7 @@ internal static class AuctionSync
         private static bool Item(int __0, int __1, int __2, int __3, string __4)
         {
             if (!IsRemote(__0) || IsClient) return true;
-            try { RouteMail(__0, __1, __2, __3, 0, __4); } catch (Exception e) { Plugin.L.LogWarning("Auction mail: " + e.Message); }
+            try { RouteMail(__0, __1, __2, __3, 0, __4); } catch (Exception e) { Plugin.ModLog.LogWarning("Auction mail: " + e.Message); }
             return false;
         }
 
@@ -790,7 +790,7 @@ internal static class AuctionSync
         private static bool GoldMail(int __0, long __1, string __2)
         {
             if (!IsRemote(__0) || IsClient) return true;
-            try { RouteMail(__0, 0, -1, 0, __1, __2); } catch (Exception e) { Plugin.L.LogWarning("Auction mail: " + e.Message); }
+            try { RouteMail(__0, 0, -1, 0, __1, __2); } catch (Exception e) { Plugin.ModLog.LogWarning("Auction mail: " + e.Message); }
             return false;
         }
     }

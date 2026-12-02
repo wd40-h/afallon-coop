@@ -10,7 +10,7 @@ internal sealed class GroupDirectory
 
     public IReadOnlyList<GroupInfo> All => _groups;
 
-    public GroupInfo GroupOf(byte player) => _groups.FirstOrDefault(g => g.Member(player) != null);
+    public GroupInfo? GroupOf(byte player) => _groups.FirstOrDefault(g => g.Member(player) != null);
 
     public bool AreInSameGroup(byte first, byte second)
     {

@@ -28,7 +28,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class MobSync
 {
-    private const byte KindState = 1, KindGone = 2, KindHit = 3, KindDied = 4, KindPlayerHit = 5, KindHeal = 10, KindResurrect = 11, KindRecruited = 14;
+    private const byte KindState = (byte)WorldKind.MobState, KindGone = (byte)WorldKind.MobGone, KindHit = (byte)WorldKind.MobHit,
+        KindDied = (byte)WorldKind.MobDied, KindPlayerHit = (byte)WorldKind.PlayerHit, KindHeal = (byte)WorldKind.MobHeal,
+        KindResurrect = (byte)WorldKind.MobResurrect, KindRecruited = (byte)WorldKind.MobRecruited;
     private const float StreamInterval = 0.1f;   // 10 Hz
     private const float ScanInterval = 0.25f;
     private const int MaxPacket = 900;            // one unreliable datagram (LiteNetLib: 1020 incl. our headers)
@@ -63,7 +65,7 @@ internal static class MobSync
             Zones[key] = z;
             ZoneKeyOf[z.Pointer] = key;
         }
-        if (moved || Spawners.Count > 0) Plugin.L.LogInfo($"Mob sync: {Spawners.Count} spawners, {Zones.Count} adventurer zones in '{scene}'");
+        if (moved || Spawners.Count > 0) Plugin.ModLog.LogInfo($"Mob sync: {Spawners.Count} spawners, {Zones.Count} adventurer zones in '{scene}'");
     }
 
     private static float _reindexAt;
@@ -91,9 +93,9 @@ internal static class MobSync
         return KeyOf.TryGetValue(s.Pointer, out key);
     }
 
-    private static CoopSession S => CoopManager.Connected ? CoopManager.Session : null;
-    private static bool Active => S != null && GameInfo.InWorld;
-    private static bool IOwn(uint key) => S != null && S.LeaseOwner(key) == S.LocalId;
+    private static CoopSession Session => CoopManager.Connected ? CoopManager.Session : null;
+    private static bool Active => Session != null && GameInfo.InWorld;
+    private static bool IOwn(uint key) => Session != null && Session.LeaseOwner(key) == Session.LocalId;
 
     // ---------------- owner side ----------------
 
@@ -114,14 +116,14 @@ internal static class MobSync
     private static uint _nextNetId;
     private static float _nextScan, _nextStream;
     private static readonly HashSet<uint> Interest = new();
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static readonly List<AnimParam> TmpParams = new();
     private static readonly List<AnimLayer> TmpLayers = new();
     // Scratch for an incoming state packet: reused for every mob in it (the values are copied into the copy's own lists).
     private static readonly List<AnimParam> RecvParams = new();
     private static readonly List<AnimLayer> RecvLayers = new();
 
-    private static uint NewNetId() => ((uint)S.LocalId << 24) | (++_nextNetId & 0xFFFFFF);
+    private static uint NewNetId() => ((uint)Session.LocalId << 24) | (++_nextNetId & 0xFFFFFF);
 
     /// <summary>Spawner key 0: a mob outside any spawner (debug spawns); it belongs to whoever spawned it.</summary>
     private const uint NoSpawner = 0;
@@ -175,7 +177,7 @@ internal static class MobSync
         {
             ReleaseInterest(); // loading another place: its spawners pass to whoever is still there
             if (OwnedByPtr.Count > 0 || Copies.Count > 0) Reset();
-            if (S == null) Held.Clear(); // the session is over
+            if (Session == null) Held.Clear(); // the session is over
             return;
         }
         ReplayHeld();
@@ -197,7 +199,7 @@ internal static class MobSync
     private static void Scan()
     {
         if (SuppressedPets.Count > 0) PruneSuppressed(); // a handover window that passed is not kept
-        var s = S;
+        var s = Session;
         foreach (var kv in Spawners)
         {
             var sp = kv.Value;
@@ -227,7 +229,7 @@ internal static class MobSync
         {
             if (o.Parent != 0 || IsPetKey(o.Spawner, out _) || o.E == null || o.E.WasCollected) continue;
             List<CombatEntity> list = null;
-            try { var cp = o.E.GetCurrentPets(); if (cp != null && cp.Count > 0) { list = new(); foreach (var x in cp) list.Add(x); } } catch { }
+            try { var cp = o.E.GetCurrentPets(); if (cp != null && cp.Count > 0) { list = new(); foreach (var x in cp) list.Add(x); } } catch { /* no pets */ }
             if (list == null) continue;
             foreach (var pet in list)
             {
@@ -264,8 +266,8 @@ internal static class MobSync
             var o = kv.Value;
             if (o.E != null && !o.E.WasCollected && o.E.gameObject != null) continue;
             (gone ??= new()).Add(kv.Key);
-            W.Reset(); W.U8(KindGone); W.U32(o.NetId);
-            s.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(KindGone); Writer.U32(o.NetId);
+            s.SendWorld(Writer.Span);
         }
         if (gone != null) foreach (var p in gone) { OwnedByPtr.Remove(p); Participants.Remove(p); ResurrectOffered.Remove(p); }
     }
@@ -296,7 +298,7 @@ internal static class MobSync
             if (Rec.Length > MaxPacket - 16)
             {
                 WriteState(o, e, now, withAnimator: false); // an animator too big for one datagram: position only
-                if (!_warnedBigAnimator) { _warnedBigAnimator = true; Plugin.L.LogWarning($"Mob sync: animator of '{e.name}' too big to stream, position only"); }
+                if (!_warnedBigAnimator) { _warnedBigAnimator = true; Plugin.ModLog.LogWarning($"Mob sync: animator of '{e.name}' too big to stream, position only"); }
             }
             WhereWanted(o, e, out var at, out var range);
             RecIndex.Add((Recs.Length, Rec.Length, at, range));
@@ -307,20 +309,20 @@ internal static class MobSync
         // Each player gets the mobs near them only: their game has copies of nothing else, the rest would be dropped there.
         uint seq = ++_streamSeq; // one number per tick: the interpolator drops snapshots that are not newer
         bool all = Battlegrounds.InMatch; // a match's bots are everyone's, wherever they are
-        foreach (var p in S.Players.Values)
+        foreach (var p in Session.Players.Values)
         {
-            if (p.Id == S.LocalId) continue;
+            if (p.Id == Session.LocalId) continue;
             Vector3 pos = default;
             if (!all && !Puppets.TryGetPosition(p.Id, out pos)) continue; // in another place: none of these are there
             int countAt = 0; ushort count = 0;
-            void Begin() { W.Reset(); W.U8(KindState); W.F64(now); W.U32(seq); countAt = W.Length; W.U16(0); count = 0; }
-            void Flush() { if (count == 0) return; W.PatchU16(countAt, count); S.SendWorldStreamTo(p.Id, W.Span); }
+            void Begin() { Writer.Reset(); Writer.U8(KindState); Writer.F64(now); Writer.U32(seq); countAt = Writer.Length; Writer.U16(0); count = 0; }
+            void Flush() { if (count == 0) return; Writer.PatchU16(countAt, count); Session.SendWorldStreamTo(p.Id, Writer.Span); }
             Begin();
             foreach (var (from, len, at, range) in RecIndex)
             {
                 if (!all && (at - pos).sqrMagnitude > range * range) continue;
-                if (W.Length + len > MaxPacket) { Flush(); Begin(); }
-                W.Bytes(Recs.Span.Slice(from, len));
+                if (Writer.Length + len > MaxPacket) { Flush(); Begin(); }
+                Writer.Bytes(Recs.Span.Slice(from, len));
                 count++;
             }
             Flush();
@@ -370,7 +372,7 @@ internal static class MobSync
         float rotY = tr.eulerAngles.y;
         var npc = e.GetNPCData();
         byte flags = 0;
-        try { if (e.IsDead()) flags |= 1; if (e.IsInCombat()) flags |= 2; } catch { }
+        try { if (e.IsDead()) flags |= 1; if (e.IsInCombat()) flags |= 2; } catch { /* entity state probe */ }
         TmpParams.Clear(); TmpLayers.Clear(); SendParams.Clear();
         bool key = false;
         _ctrlHash = 0;
@@ -381,7 +383,7 @@ internal static class MobSync
         }
         float hp = Health(e), maxHp = MaxHealth(e);
         int level = 0;
-        try { level = e.GetLevel(); } catch { }
+        try { level = e.GetLevel(); } catch { /* entity state probe */ }
         bool moved = (p - o.SentPos).sqrMagnitude > 0.0004f || Mathf.Abs(Mathf.DeltaAngle(rotY, o.SentRotY)) > 0.5f;
         bool changed = flags != o.SentFlags || Mathf.Abs(hp - o.SentHp) > 0.01f || Mathf.Abs(maxHp - o.SentMaxHp) > 0.01f || level != o.SentLevel;
         // A bot's look is its equipment: sent with every keyframe (copies made later get it too) and when it changes.
@@ -444,7 +446,7 @@ internal static class MobSync
     internal static long MountCode(CombatEntity e)
     {
         try { if (e.isMounted && e.mountEffect != null) return ((long)e.mountEffect.ID << 8) | (byte)e.mountEffectRank; }
-        catch { }
+        catch { /* no mount */ }
         return -1L << 8;
     }
 
@@ -460,7 +462,7 @@ internal static class MobSync
             if (gm != null && gm.enabled) gm.enabled = false;
         }
         Transform rider = null;
-        try { rider = e.AIEntity?.npcPresetGameObject?.transform; } catch { }
+        try { rider = e.AIEntity?.npcPresetGameObject?.transform; } catch { /* no preset body */ }
         MountVisual.Set(e.gameObject, rider, effectId, rank);
     }
 
@@ -471,7 +473,7 @@ internal static class MobSync
         {
             if (e.IsShapeshifted() && e.ShapeshiftedEffect != null) return ((long)e.ShapeshiftedEffect.ID << 8) | (byte)e.ShapeshiftedEffectRank;
         }
-        catch { }
+        catch { /* no shapeshift */ }
         return -1L << 8;
     }
 
@@ -483,7 +485,7 @@ internal static class MobSync
         bool was = FormVisual.IsIn(e.gameObject, out var before);
         FormVisual.Set(e.gameObject, c.Anim ?? e.ThisAnimator, effectId, rank, e.InCombat, controller: false); // the controller comes by name
         FormVisual.IsIn(e.gameObject, out var after);
-        if (was != (effectId >= 0)) try { e.AIEntity?.ConfigureFormAnimation(effectId >= 0); } catch { } // as the game's own shapeshifting tells the NPC
+        if (was != (effectId >= 0)) try { e.AIEntity?.ConfigureFormAnimation(effectId >= 0); } catch { /* no AI entity */ } // as the game's own shapeshifting tells the NPC
         // The entity's own form fields, as the game's shapeshifting sets them: its code then keeps the form's animator
         // (otherwise it puts its weapon controller back).
         try
@@ -495,7 +497,7 @@ internal static class MobSync
             e.ShapeshiftedEffectRank = on ? rank : 0;
             e.ShapeshiftingGameobject = on ? FormVisual.ModelOf(e.gameObject) : null;
         }
-        catch (Exception ex) { Plugin.L.LogWarning("Copy form fields: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Copy form fields: " + ex.Message); }
         if (was != (effectId >= 0) || before != after) c.Follower.Reset(); // another animator controller: new parameters and states
     }
 
@@ -506,20 +508,20 @@ internal static class MobSync
         if (c.E == null || c.E.WasCollected) return;
         var t = kind == TargetNone ? null : ResolveTarget(kind, id);
         CombatEntity cur = null;
-        try { cur = c.E.GetTarget(); } catch { }
+        try { cur = c.E.GetTarget(); } catch { /* no target */ }
         if ((cur == null && t == null) || (cur != null && t != null && cur.Pointer == t.Pointer)) return;
         // The field GetTarget reads; SetTarget would drive the AI states a copy does not run.
-        try { c.E.CurrentTarget = t; } catch (Exception e) { Plugin.L.LogWarning("Mob copy target: " + e.Message); }
+        try { c.E.CurrentTarget = t; } catch (Exception e) { Plugin.ModLog.LogWarning("Mob copy target: " + e.Message); }
     }
 
     /// <summary>A mob's target for the wire: kind in the high bits, then a player id or a synced net id.</summary>
     private static ulong TargetCode(MobCombatEntity e)
     {
         CombatEntity t = null;
-        try { t = e.GetTarget(); } catch { }
+        try { t = e.GetTarget(); } catch { /* no target */ }
         if (t == null || t.Dead) return 0;
         var me = GameInfo.Player;
-        if (me != null && t.Pointer == me.Pointer) return ((ulong)TargetPlayer << 32) | S.LocalId;
+        if (me != null && t.Pointer == me.Pointer) return ((ulong)TargetPlayer << 32) | Session.LocalId;
         if (PlayerShells.TryGetPlayer(t, out var player)) return ((ulong)TargetPlayer << 32) | player;
         uint id = NetIdOf(t);
         return id != 0 ? ((ulong)TargetEntity << 32) | id : 0;
@@ -528,7 +530,7 @@ internal static class MobSync
     /// <summary>The target a copy's owner reported, as an entity here (the local player, a shell, a synced mob or bot).</summary>
     private static CombatEntity ResolveTarget(byte kind, uint id)
     {
-        if (kind == TargetPlayer) return id == S.LocalId ? GameInfo.Player : PlayerShells.Get((byte)id);
+        if (kind == TargetPlayer) return id == Session.LocalId ? GameInfo.Player : PlayerShells.Get((byte)id);
         if (kind == TargetEntity) return EntityOf(id);
         return null;
     }
@@ -611,7 +613,7 @@ internal static class MobSync
             if (bot.equippedArmors != null) foreach (var a in bot.equippedArmors) if (a != null) a.temporaryItemDataID = -1;
             if (bot.equippedWeapons != null) foreach (var w in bot.equippedWeapons) if (w != null) w.temporaryItemDataID = -1;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Bot copy item data: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Bot copy item data: " + e.Message); }
     }
 
     /// <summary>Put these items (database IDs) on a bot, as its owner's game had them.</summary>
@@ -635,7 +637,7 @@ internal static class MobSync
             w.Add(new BLINK.RPGBuilder.Data.EconomyData.EquippedWeapon { item = Item(weapons[i]), temporaryItemDataID = weaponData != null && i < weaponData.Count ? weaponData[i] : -1 });
         if (!refreshLook) return;
         try { bot.EquipmentAppearance?.RefreshEquipment(); }
-        catch (Exception e) { Plugin.L.LogWarning("Bot copy equipment: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Bot copy equipment: " + e.Message); }
     }
 
     // ---------------- copies ----------------
@@ -697,7 +699,7 @@ internal static class MobSync
         if (Held.Count == 0) return;
         var held = Held.ToArray();
         Held.Clear();
-        Plugin.L.LogInfo($"Mob sync: {held.Length} message(s) held while loading, handled now");
+        Plugin.ModLog.LogInfo($"Mob sync: {held.Length} message(s) held while loading, handled now");
         foreach (var (from, data) in held) Receive(from, data);
     }
 
@@ -705,66 +707,25 @@ internal static class MobSync
     {
         if (!Active)
         {
-            if (S != null && data.Length > 0 && data[0] is Trade.Kind or Mail.Kind or AuctionSync.Kind or GroupLoot.Kind or Housing.Kind) Held.Add((from, data));
+            if (Session != null && data.Length > 0 && WorldRouter.ShouldDefer((WorldKind)data[0])) Held.Add((from, data));
             return;
         }
         ReplayHeld(); // in the order they came
         try
         {
             var r = new NetReader(data);
-            switch (r.U8())
-            {
-                case KindState: ReceiveStates(from, ref r); break;
-                case KindGone:
-                {
-                    uint id = r.U32();
-                    if (Copies.TryGetValue(id, out var c) && c.Owner == from) DestroyCopy(c);
-                    break;
-                }
-                case KindHit: ReceiveHit(from, ref r); break;
-                case KindDied: ReceiveDied(from, ref r); break;
-                case KindPlayerHit: ReceivePlayerHit(ref r); break;
-                case KindHeal: ReceiveHeal(from, ref r); break;
-                case KindResurrect: ReceiveResurrect(from, ref r); break;
-                case KindRecruited: ReceiveRecruited(from, ref r); break;
-                case WorldClock.Kind: WorldClock.Receive(from, ref r); break;
-                case Trade.Kind: Trade.Receive(from, ref r); break;
-                case Summon.Kind: Summon.Receive(from, ref r); break;
-                case Inspect.Kind: Inspect.Receive(from, ref r); break;
-                case Duel.Kind: Duel.Receive(from, ref r); break;
-                case GroupLoot.Kind: GroupLoot.Receive(from, ref r); break;
-                case MeterSync.Kind: MeterSync.Receive(from, ref r); break;
-                case AuctionSync.Kind: AuctionSync.Receive(from, ref r); break;
-                case Corruption.Kind: Corruption.Receive(from, ref r); break;
-                case Challenges.Kind: Challenges.Receive(from, ref r); break;
-                case Mail.Kind: Mail.Receive(from, ref r); break;
-                case WorldRules.Kind: WorldRules.Receive(from, ref r); break;
-                case WorldQuests.Kind: WorldQuests.Receive(from, ref r); break;
-                case Housing.Kind: Housing.Receive(from, ref r); break;
-                case BossSync.Kind: BossSync.Receive(from, ref r); break;
-                case BossSync.KindHitEffect: BossSync.ReceiveHitEffect(from, ref r); break;
-                case BossPhases.KindPhase: BossPhases.ReceivePhase(from, ref r); break;
-                case BossPhases.KindForce: BossPhases.ReceiveForce(from, ref r); break;
-                case BossPhases.KindChannel: BossPhases.ReceiveChannel(from, ref r); break;
-                case BossPhases.KindHeroic: BossPhases.ReceiveHeroic(from, ref r); break;
-                case FlightVisual.Kind: FlightVisual.Receive(from, ref r); break;
-                case PlayerActions.Kind: PlayerActions.Receive(from, ref r); break;
-                case QuestShare.Kind: QuestShare.Receive(from, ref r); break;
-                case ShellStats.Kind: ShellStats.Receive(from, ref r); break;
-                case Battlegrounds.Kind: Battlegrounds.Receive(from, ref r); break;
-                case StateSync.KindToPlayer:
-                case StateSync.KindToOwner:
-                case StateSync.KindMobAdd:
-                case StateSync.KindMobEnd:
-                case StateSync.KindPlayerStates:
-                case StateSync.KindMobStates:
-                    r = new NetReader(data); StateSync.Receive(from, r.U8(), ref r); break;
-            }
+            WorldRouter.Dispatch(from, (WorldKind)r.U8(), ref r);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Mob sync receive: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("World receive: " + e.Message); }
     }
 
-    private static void ReceiveStates(byte from, ref NetReader r)
+    internal static void ReceiveGone(byte from, ref NetReader r)
+    {
+        uint id = r.U32();
+        if (Copies.TryGetValue(id, out var c) && c.Owner == from) DestroyCopy(c);
+    }
+
+    internal static void ReceiveStates(byte from, ref NetReader r)
     {
         double senderTime = r.F64();
         uint seq = r.U32();
@@ -798,7 +759,7 @@ internal static class MobSync
             int ctrlHash = (flags & 128) != 0 ? r.I32() : 0;
 
             if (IsPetKey(spawner, out var petOf)) { if (petOf != from) continue; }
-            else if (spawner != NoSpawner && S.LeaseOwner(spawner) != from) continue; // stale stream from a former owner
+            else if (spawner != NoSpawner && Session.LeaseOwner(spawner) != from) continue; // stale stream from a former owner
             if (!Copies.TryGetValue(netId, out var c))
             {
                 c = CreateCopy(from, netId, spawner, npcId, new Vector3(x, y, z), rotY, parent);
@@ -819,7 +780,7 @@ internal static class MobSync
             if (hasForm) { ApplyForm(c, formEffect, formRank); ApplyMount(c, mountEffect, mountRank); }
             if (ctrlHash != 0) ApplyController(c, ctrlHash);
             if (c.Bot && gear) ApplyGear(c, GearArmor, GearWeapons, GearSlots);
-            try { c.E.InCombat = (flags & 2) != 0; } catch { } // in combat as on the owner (weapons drawn, combat music, nameplates)
+            try { c.E.InCombat = (flags & 2) != 0; } catch (Exception exception) { Safe.Warn("Mob combat state", exception); } // in combat as on the owner (weapons drawn, combat music, nameplates)
         }
     }
 
@@ -942,7 +903,7 @@ internal static class MobSync
     {
         get
         {
-            if (_healthStat < 0) try { _healthStat = GameDatabase.Instance.GetHealthStat().ID; } catch { }
+            if (_healthStat < 0) try { _healthStat = GameDatabase.Instance.GetHealthStat().ID; } catch { /* no health stat */ }
             return _healthStat;
         }
     }
@@ -976,7 +937,7 @@ internal static class MobSync
                 if (stats.ContainsKey(HealthStat)) CombatEvents.Instance?.OnStatValueChanged(c.E, stats[HealthStat], Health(c.E), MaxHealth(c.E));
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Mob sync health: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync health: " + e.Message); }
     }
 
     private static bool _reviving;
@@ -988,8 +949,8 @@ internal static class MobSync
         if (Battlegrounds.Revive(c.E)) { c.DeathPlayed = false; return; } // a battleground's defeat ends the battleground's way
         float percent = maxHp > 0f ? Mathf.Clamp(hp / maxHp * 100f, 1f, 100f) : 100f;
         _reviving = true;
-        try { c.E.Resurrect(percent, null); c.DeathPlayed = false; Plugin.L.LogInfo($"Mob sync: {c.E.name} lives again"); }
-        catch (Exception e) { Plugin.L.LogWarning("Mob sync revive: " + e.Message); }
+        try { c.E.Resurrect(percent, null); c.DeathPlayed = false; Plugin.ModLog.LogInfo($"Mob sync: {c.E.name} lives again"); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync revive: " + e.Message); }
         finally { _reviving = false; }
     }
 
@@ -1008,8 +969,8 @@ internal static class MobSync
     /// <summary>The local player took part, or a member of their group did and they were near (WoW-like sharing).</summary>
     private static bool LocalParticipated(CombatEntity e)
     {
-        if (S == null || !Participants.TryGetValue(e.Pointer, out var p)) return false;
-        if (p.Contains(S.LocalId)) return true;
+        if (Session == null || !Participants.TryGetValue(e.Pointer, out var p)) return false;
+        if (p.Contains(Session.LocalId)) return true;
         var at = e.transform.position;
         foreach (var who in p) if (Groups.SharesKill(who, at)) return true;
         return false;
@@ -1072,9 +1033,9 @@ internal static class MobSync
             uint mobId = NetIdOf(caster);
             if (mobId != 0 && OwnedByPtr.ContainsKey(caster.Pointer))
             {
-                W.Reset(); W.U8(KindPlayerHit); W.U8(victim); W.U32(mobId); W.F32(dr.DamageAmount); W.I32(stat);
-                W.Bool(dr.IsAutoAttack); W.Bool(dr.IsDamageOverTime);
-                S.SendWorld(W.Span);
+                Writer.Reset(); Writer.U8(KindPlayerHit); Writer.U8(victim); Writer.U32(mobId); Writer.F32(dr.DamageAmount); Writer.I32(stat);
+                Writer.Bool(dr.IsAutoAttack); Writer.Bool(dr.IsDamageOverTime);
+                Session.SendWorld(Writer.Span);
             }
             return false;
         }
@@ -1086,10 +1047,10 @@ internal static class MobSync
             if (!TryGetOwnedNetId(caster, out var casterId) && !mine) return false;
             if (IsPlayerSideCopy(mob) && BossSync.ResolvedByVictim(caster, rank)) return false; // their owner's game hits them
             uint id = NetIdOf(mob);
-            W.Reset(); W.U8(KindHit); W.U32(id); W.U32(casterId); W.F32(dr.DamageAmount); W.I32(stat);
-            W.Bool(dr.IsAutoAttack); W.Bool(dr.IsDamageOverTime);
-            S.SendWorld(W.Span);
-            if (mine) AddParticipant(mob, S.LocalId);
+            Writer.Reset(); Writer.U8(KindHit); Writer.U32(id); Writer.U32(casterId); Writer.F32(dr.DamageAmount); Writer.I32(stat);
+            Writer.Bool(dr.IsAutoAttack); Writer.Bool(dr.IsDamageOverTime);
+            Session.SendWorld(Writer.Span);
+            if (mine) AddParticipant(mob, Session.LocalId);
             // Show the hit now, but only the owner may kill it.
             float hp = Health(mob);
             if (dr.DamageAmount >= hp) dr.DamageAmount = Mathf.Max(0f, hp - 1f);
@@ -1098,12 +1059,12 @@ internal static class MobSync
 
         if (OwnedByPtr.ContainsKey(mob.Pointer))
         {
-            if (IsLocalSide(caster)) AddParticipant(mob, S.LocalId);
+            if (IsLocalSide(caster)) AddParticipant(mob, Session.LocalId);
             else if (PlayerShells.TryGetPlayer(caster, out var who)) AddParticipant(mob, who);
             else
             {
                 CombatEntity owner = null;
-                try { owner = caster?.GetOwnerEntity(); } catch { }
+                try { owner = caster?.GetOwnerEntity(); } catch { /* no owner */ }
                 if (PlayerShells.TryGetPlayer(owner, out var petOwner)) AddParticipant(mob, petOwner); // a remote player's pet
             }
         }
@@ -1119,7 +1080,7 @@ internal static class MobSync
     }
 
     /// <summary>Owner: another player, or a mob/bot another machine runs, hit one of our mobs.</summary>
-    private static void ReceiveHit(byte from, ref NetReader r)
+    internal static void ReceiveHit(byte from, ref NetReader r)
     {
         uint id = r.U32(), casterId = r.U32();
         float amount = r.F32();
@@ -1129,7 +1090,7 @@ internal static class MobSync
         foreach (var x in OwnedByPtr.Values) if (x.NetId == id) { o = x; break; }
         if (o == null || o.E == null || o.E.WasCollected) return; // not ours (any more): the new owner never saw it
         CombatEntity caster = (casterId != 0 ? GetCopy(casterId) : null) ?? PlayerShells.Get(from); // their mob/pet, else them
-        if (caster == null) { Plugin.L.LogWarning($"Mob sync: hit from #{from} ({casterId:x8}) without a caster here, dropped"); return; }
+        if (caster == null) { Plugin.ModLog.LogWarning($"Mob sync: hit from #{from} ({casterId:x8}) without a caster here, dropped"); return; }
         var dr = new CombatCalculations.DamageResult
         {
             caster = caster, target = o.E, DamageAmount = amount, IsAutoAttack = auto, IsDamageOverTime = dot, DamageActionType = "",
@@ -1138,6 +1099,8 @@ internal static class MobSync
     }
 
     /// <summary>The player this hit is for: a mob of another machine hit our character there.</summary>
+    internal static void ReceivePlayerHit(byte from, ref NetReader r) => ReceivePlayerHit(ref r);
+
     private static void ReceivePlayerHit(ref NetReader r)
     {
         byte victim = r.U8();
@@ -1145,7 +1108,7 @@ internal static class MobSync
         float amount = r.F32();
         int stat = r.I32();
         bool auto = r.Bool(), dot = r.Bool();
-        if (victim != S.LocalId || !Copies.TryGetValue(mobId, out var c) || c.E == null || c.E.WasCollected) return;
+        if (victim != Session.LocalId || !Copies.TryGetValue(mobId, out var c) || c.E == null || c.E.WasCollected) return;
         var me = GameInfo.Player;
         if (me == null) return;
         var dr = new CombatCalculations.DamageResult
@@ -1167,25 +1130,25 @@ internal static class MobSync
         if (!TryGetOwnedNetId(caster, out var casterId) && !IsLocalSide(caster)) return true; // not ours to send
         if (PlayerShells.TryGetPlayer(target, out var player))
         {
-            W.Reset(); W.U8(KindHeal); W.U8(HealToPlayer); W.U8(player);
+            Writer.Reset(); Writer.U8(KindHeal); Writer.U8(HealToPlayer); Writer.U8(player);
         }
         else if (CopyPtrs.ContainsKey(target.Pointer))
         {
-            W.Reset(); W.U8(KindHeal); W.U8(HealToEntity); W.U32(NetIdOf(target));
+            Writer.Reset(); Writer.U8(KindHeal); Writer.U8(HealToEntity); Writer.U32(NetIdOf(target));
         }
         else return true;
-        W.U32(casterId); W.F32(hr.HealAmount); W.I32(stat); W.Bool(hr.IsHealOverTime);
-        S.SendWorld(W.Span);
+        Writer.U32(casterId); Writer.F32(hr.HealAmount); Writer.I32(stat); Writer.Bool(hr.IsHealOverTime);
+        Session.SendWorld(Writer.Span);
         return true;
     }
 
     private static bool _applyingHeal;
 
-    private static void ReceiveHeal(byte from, ref NetReader r)
+    internal static void ReceiveHeal(byte from, ref NetReader r)
     {
         byte to = r.U8();
         CombatEntity target = null;
-        if (to == HealToPlayer) { if (r.U8() == S.LocalId) target = GameInfo.Player; }
+        if (to == HealToPlayer) { if (r.U8() == Session.LocalId) target = GameInfo.Player; }
         else target = GetOwned(r.U32());
         uint casterId = r.U32();
         float amount = r.F32();
@@ -1199,7 +1162,7 @@ internal static class MobSync
         };
         _applyingHeal = true;
         try { target.Heal(hr, stat, null); }
-        catch (Exception e) { Plugin.L.LogWarning("Heal sync: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Heal sync: " + e.Message); }
         finally { _applyingHeal = false; }
     }
 
@@ -1216,17 +1179,17 @@ internal static class MobSync
         if (caster != null && !TryGetOwnedNetId(caster, out casterId) && !IsLocalSide(caster)) return true;
         if (PlayerShells.TryGetPlayer(target, out var player))
         {
-            W.Reset(); W.U8(KindResurrect); W.U8(HealToPlayer); W.U8(player);
+            Writer.Reset(); Writer.U8(KindResurrect); Writer.U8(HealToPlayer); Writer.U8(player);
         }
         else if (CopyPtrs.ContainsKey(target.Pointer))
         {
-            W.Reset(); W.U8(KindResurrect); W.U8(HealToEntity); W.U32(NetIdOf(target));
+            Writer.Reset(); Writer.U8(KindResurrect); Writer.U8(HealToEntity); Writer.U32(NetIdOf(target));
         }
         else return true;
-        W.U32(casterId); W.F32(percent);
-        S.SendWorld(W.Span);
+        Writer.U32(casterId); Writer.F32(percent);
+        Session.SendWorld(Writer.Span);
         ResurrectOffered.Add(target.Pointer);
-        Plugin.L.LogInfo($"Resurrect: {target.GetNPCData()?.entryDisplayName} -> its owner");
+        Plugin.ModLog.LogInfo($"Resurrect: {target.GetNPCData()?.entryDisplayName} -> its owner");
         return false;
     }
 
@@ -1236,19 +1199,19 @@ internal static class MobSync
     /// </summary>
     private static readonly HashSet<IntPtr> ResurrectOffered = new();
 
-    private static void ReceiveResurrect(byte from, ref NetReader r)
+    internal static void ReceiveResurrect(byte from, ref NetReader r)
     {
         byte to = r.U8();
         CombatEntity target = null;
-        if (to == HealToPlayer) { if (r.U8() == S.LocalId) target = GameInfo.Player; }
+        if (to == HealToPlayer) { if (r.U8() == Session.LocalId) target = GameInfo.Player; }
         else target = GetOwned(r.U32());
         uint casterId = r.U32();
         float percent = r.F32();
         if (target == null || !target.Dead) return;
         CombatEntity caster = (casterId != 0 ? GetCopy(casterId) : null) ?? PlayerShells.Get(from);
-        Plugin.L.LogInfo($"Resurrect from #{from} ({percent:0}%)");
+        Plugin.ModLog.LogInfo($"Resurrect from #{from} ({percent:0}%)");
         try { target.Resurrect(percent, caster); } // a player gets the game's offer; a bot stands up
-        catch (Exception e) { Plugin.L.LogWarning("Resurrect sync: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Resurrect sync: " + e.Message); }
     }
 
     /// <summary>Owner: one of our mobs died; tell everyone who earned it.</summary>
@@ -1256,14 +1219,14 @@ internal static class MobSync
     {
         if (!OwnedByPtr.TryGetValue(mob.Pointer, out var o)) return;
         Participants.TryGetValue(mob.Pointer, out var set);
-        W.Reset(); W.U8(KindDied); W.U32(o.NetId);
-        W.U8((byte)(set?.Count ?? 0));
-        if (set != null) foreach (var p in set) W.U8(p);
-        S.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindDied); Writer.U32(o.NetId);
+        Writer.U8((byte)(set?.Count ?? 0));
+        if (set != null) foreach (var p in set) Writer.U8(p);
+        Session.SendWorld(Writer.Span);
     }
 
     /// <summary>A copy's owner reports its death: die here the game's way; rewards only if we took part.</summary>
-    private static void ReceiveDied(byte from, ref NetReader r)
+    internal static void ReceiveDied(byte from, ref NetReader r)
     {
         uint id = r.U32();
         int n = r.U8();
@@ -1273,10 +1236,10 @@ internal static class MobSync
         c.DeathPlayed = true;
         if (Battlegrounds.Defeated(c.E)) return; // a battleground's defeat: down until its owner brings it back
         Participants[c.E.Pointer] = set;
-        try { CombatUtilities.SetCurrentStatValue(c.E, HealthStat, 0f); } catch { }
+        try { CombatUtilities.SetCurrentStatValue(c.E, HealthStat, 0f); } catch (Exception exception) { Safe.Warn("Mob death health", exception); }
         _authorizedDeath = true;
         try { c.E.EntityDeath(); }
-        catch (Exception e) { Plugin.L.LogWarning("Mob sync death: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync death: " + e.Message); }
         finally { _authorizedDeath = false; }
     }
 
@@ -1371,7 +1334,7 @@ internal static class MobSync
     {
         int quest = Time.unscaledTime - _acceptedAt <= QuestLinkWindow ? _acceptedQuest : 0;
         PhasedNpcs[npcId] = quest; PhasedAt[npcId] = Time.unscaledTime;
-        Plugin.L.LogInfo($"Phasing: NPC #{npcId} leaves this player's world (stays for the others){(quest != 0 ? $" until quest #{quest} ends" : "")}");
+        Plugin.ModLog.LogInfo($"Phasing: NPC #{npcId} leaves this player's world (stays for the others){(quest != 0 ? $" until quest #{quest} ends" : "")}");
         UpdatePhasing();
     }
 
@@ -1387,7 +1350,7 @@ internal static class MobSync
     private static void OnQuestEnded(int questId)
     {
         foreach (var id in new List<int>(PhasedNpcs.Keys))
-            if (PhasedNpcs[id] == questId) { PhasedNpcs.Remove(id); Plugin.L.LogInfo($"Phasing: NPC #{id} is back for this player"); }
+            if (PhasedNpcs[id] == questId) { PhasedNpcs.Remove(id); Plugin.ModLog.LogInfo($"Phasing: NPC #{id} is back for this player"); }
         UpdatePhasing();
     }
 
@@ -1412,7 +1375,7 @@ internal static class MobSync
     {
         if (!Active) return;
         IndexSpawners();
-        byte me = S.LocalId;
+        byte me = Session.LocalId;
         if (owner == me)
         {
             // Our copies become the real mobs; the spawner fills up what is missing.
@@ -1432,7 +1395,7 @@ internal static class MobSync
             // The game's population manager fills zones on its own now (a routine in FixedUpdate, a few spawns per
             // second), so there is no per-zone fill call to make: adopting our mobs above already puts them in the
             // zone's list, and the manager tops the zone up from there.
-            Plugin.L.LogInfo($"Mob sync: now simulating spawner {key:x8}");
+            Plugin.ModLog.LogInfo($"Mob sync: now simulating spawner {key:x8}");
         }
         else
         {
@@ -1464,7 +1427,7 @@ internal static class MobSync
             pm.spawnedNpcIDs?.Add(npc.ID);
             if (pm.npcToZone != null) pm.npcToZone[npc.ID] = zone;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Bot adoption: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Bot adoption: " + e.Message); }
     }
 
     /// <summary>
@@ -1498,12 +1461,12 @@ internal static class MobSync
         if (sig == _sentRecruited && Time.unscaledTime < _resendRecruited) return; // on change, and now and then for newcomers
         _sentRecruited = sig;
         _resendRecruited = Time.unscaledTime + 20f;
-        W.Reset(); W.U8(KindRecruited); W.U8((byte)Math.Min(ids.Count, 255));
-        for (int i = 0; i < ids.Count && i < 255; i++) W.I32(ids[i]);
-        S.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindRecruited); Writer.U8((byte)Math.Min(ids.Count, 255));
+        for (int i = 0; i < ids.Count && i < 255; i++) Writer.I32(ids[i]);
+        Session.SendWorld(Writer.Span);
     }
 
-    private static void ReceiveRecruited(byte from, ref NetReader r)
+    internal static void ReceiveRecruited(byte from, ref NetReader r)
     {
         int n = r.U8();
         var set = new HashSet<int>();
@@ -1515,8 +1478,8 @@ internal static class MobSync
             if (!o.Bot || o.Parent != 0 || o.E == null || o.E.WasCollected || o.E.IsPet()) continue;
             var npc = o.E.GetNPCData();
             if (npc == null || !set.Contains(npc.ID)) continue;
-            Plugin.L.LogInfo($"Bot '{npc.entryName}' is #{from}'s companion now: leaves the zone here");
-            try { AdventurerPopulationManager.Instance?.OnAdventurerDestroyed(npc.ID); } catch { }
+            Plugin.ModLog.LogInfo($"Bot '{npc.entryName}' is #{from}'s companion now: leaves the zone here");
+            try { AdventurerPopulationManager.Instance?.OnAdventurerDestroyed(npc.ID); } catch (Exception exception) { Safe.Warn("Bot leaves zone", exception); }
             Object.Destroy(o.E.gameObject);
         }
     }
@@ -1540,7 +1503,7 @@ internal static class MobSync
         if (Interest.Count == 0) return;
         var s = CoopManager.Connected ? CoopManager.Session : null;
         if (s != null) foreach (var key in Interest) s.SetInterest(key, false, leftPlace: true);
-        Plugin.L.LogInfo($"Mob sync: left '{_scene}', released {Interest.Count} spawners");
+        Plugin.ModLog.LogInfo($"Mob sync: left '{_scene}', released {Interest.Count} spawners");
         Interest.Clear();
     }
 
@@ -1582,7 +1545,7 @@ internal static class MobSync
             if (o.E == null || o.E.WasCollected || IsPetEntity(o.E)) continue;
             bool pick;
             if (name.Length > 0) pick = o.E.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0;
-            else { var ai = o.E.GetComponent<AIEntity>(); pick = false; try { pick = ai != null && ai.CanAggroTarget(shell); } catch { } }
+            else { var ai = o.E.GetComponent<AIEntity>(); pick = false; try { pick = ai != null && ai.CanAggroTarget(shell); } catch { /* dev: no aggro check */ } }
             if (!pick) continue;
             float d = Vector3.Distance(o.E.transform.position, shell.transform.position);
             if (d < bestD) { bestD = d; best = o; }
@@ -1715,15 +1678,15 @@ internal static class MobSync
         {
             if (o.E == null || o.E.WasCollected) continue;
             CombatEntity t = null;
-            try { t = o.E.GetTarget(); } catch { }
-            bool fighting = false; try { fighting = o.E.IsInCombat(); } catch { }
+            try { t = o.E.GetTarget(); } catch { /* dev: no target */ }
+            bool fighting = false; try { fighting = o.E.IsInCombat(); } catch { /* dev: no combat state */ }
             if (t == null && !fighting) continue;
             rows.Add($"'{o.E.name}' combat={fighting} target='{(t != null ? t.name : "-")}'{(t != null ? $" dead={t.IsDead()} {Vector3.Distance(o.E.transform.position, t.transform.position):0} m" : "")}");
         }
         foreach (var c in Copies.Values)
         {
             CombatEntity t = null;
-            try { t = c.E?.GetTarget(); } catch { }
+            try { t = c.E?.GetTarget(); } catch { /* dev: no target */ }
             if (t != null) rows.Add($"copy '{c.E.name}' (#{c.Owner}'s) target='{t.name}'");
         }
         return rows.Count > 0 ? string.Join(Environment.NewLine, rows) : "no mob is fighting";
@@ -1761,7 +1724,7 @@ internal static class MobSync
         foreach (var kv in Zones) { if (kv.Value != null && kv.Value.IsActive) zNear++; if (IOwn(kv.Key)) zOwned++; }
         foreach (var o in OwnedByPtr.Values) if (o.Bot) bots++;
         foreach (var c in Copies.Values) if (c.Bot) botCopies++;
-        return $"spawners={Spawners.Count} near={active} owned={owned} zones={Zones.Count} near={zNear} owned={zOwned} leases={S?.LeaseCount} " +
+        return $"spawners={Spawners.Count} near={active} owned={owned} zones={Zones.Count} near={zNear} owned={zOwned} leases={Session?.LeaseCount} " +
                $"ownMobs={OwnedByPtr.Count} (bots {bots}) copies={Copies.Count} (bots {botCopies}) shells={PlayerShells.Count}";
     }
 
@@ -1813,7 +1776,7 @@ internal static class MobSync
             if (name != null)
             {
                 string cls = "";
-                try { cls = o.E.ClassProgression?.Build?.Class?.entryName ?? ""; } catch { }
+                try { cls = o.E.ClassProgression?.Build?.Class?.entryName ?? ""; } catch { /* dev: no class */ }
                 if (cls.IndexOf(name, StringComparison.OrdinalIgnoreCase) < 0 && (o.E.GetNPCData()?.entryName ?? "").IndexOf(name, StringComparison.OrdinalIgnoreCase) < 0) continue;
             }
             else if ((int)BLINK.RPGBuilder.Dungeons.DungeonFinderService.Role(o.E) != role) continue;
@@ -1880,13 +1843,13 @@ internal static class MobSync
         {
             try
             {
-                if (S == null) return true;
+                if (Session == null) return true;
                 if (!GameInfo.InWorld) { __result = false; return false; } // loading: the lease owner starts it once in the world
                 if (!TryKey(__instance, out var key) || IOwn(key)) return true;
                 __result = false;
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Mob sync spawn gate: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync spawn gate: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -1910,8 +1873,8 @@ internal static class MobSync
 
         private static bool MayFill(AdventurerSpawnZone zone)
         {
-            try { return S == null || (GameInfo.InWorld && (!TryKey(zone, out var key) || IOwn(key))); }
-            catch (Exception e) { Plugin.L.LogWarning("Bot sync spawn gate: " + e.Message); return true; }
+            try { return Session == null || (GameInfo.InWorld && (!TryKey(zone, out var key) || IOwn(key))); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Bot sync spawn gate: " + e.Message); return true; }
         }
 
         /// <summary>
@@ -1942,7 +1905,7 @@ internal static class MobSync
                 finally { _runningActions = false; }
                 return false;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Phasing: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Phasing: " + e.Message); return true; }
         }
 
         private static bool _runningActions;
@@ -1969,7 +1932,7 @@ internal static class MobSync
         private static void Heal(CombatEntity __instance, CombatCalculations.HealResult __0, int __1)
         {
             try { OnHeal(__instance, __0, __1); }
-            catch (Exception e) { Plugin.L.LogWarning("Heal sync: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Heal sync: " + e.Message); }
         }
 
         /// <summary>A bot another player recruited counts as a player's pet here too: zones do not spawn it.</summary>
@@ -1986,7 +1949,7 @@ internal static class MobSync
         {
             if (_reviving) return true;
             try { return OnResurrect(__instance, __0, __1); }
-            catch (Exception e) { Plugin.L.LogWarning("Resurrect sync: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Resurrect sync: " + e.Message); return true; }
         }
 
         /// <summary>A dead remote player can be resurrected like the local one (the game allows players and bots).</summary>
@@ -2005,7 +1968,7 @@ internal static class MobSync
         private static bool TakeDamage(MobCombatEntity __instance, CombatCalculations.DamageResult __0, RPGAbility.RPGAbilityRankData __1, int __2)
         {
             try { return OnMobTakeDamage(__instance, __0, __1, __2); }
-            catch (Exception e) { Plugin.L.LogWarning("Mob sync damage: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync damage: " + e.Message); return true; }
         }
 
         /// <summary>A copy dies only when its owner says so.</summary>
@@ -2018,7 +1981,7 @@ internal static class MobSync
         private static void AfterDeath(MobCombatEntity __instance)
         {
             try { if (Active) OnOwnedDeath(__instance); }
-            catch (Exception e) { Plugin.L.LogWarning("Mob sync death report: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync death report: " + e.Message); }
         }
 
         /// <summary>XP and loot of a synced mob: only for players who damaged it.</summary>

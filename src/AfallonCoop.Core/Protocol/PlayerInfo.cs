@@ -83,18 +83,18 @@ public sealed class PlayerInfo
         return copy;
     }
 
-    private static void WriteIdsWithByteCount(NetWriter writer, List<int> ids)
+    private static void WriteIdsWithByteCount(NetWriter writer, List<int>? ids)
     {
         int count = Math.Min(ids?.Count ?? 0, MaxVisibleItems);
         writer.U8((byte)count);
-        for (int i = 0; i < count; i++) writer.I32(ids[i]);
+        for (int i = 0; i < count; i++) writer.I32(ids![i]);
     }
 
-    private static void WriteIdsWithShortCount(NetWriter writer, List<int> ids)
+    private static void WriteIdsWithShortCount(NetWriter writer, List<int>? ids)
     {
         int count = Math.Min(ids?.Count ?? 0, MaxFxPrewarmIds);
         writer.U16((ushort)count);
-        for (int i = 0; i < count; i++) writer.I32(ids[i]);
+        for (int i = 0; i < count; i++) writer.I32(ids![i]);
     }
 
     private static List<int> ReadIdsWithByteCount(ref NetReader reader) => ReadIds(ref reader, reader.U8());

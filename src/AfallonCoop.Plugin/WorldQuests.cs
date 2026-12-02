@@ -16,10 +16,10 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class WorldQuests
 {
-    public const byte Kind = 25;
+    public const byte Kind = (byte)WorldKind.WorldQuests;
     private const byte OpState = 1, OpCompleted = 2;
     private const float SendEvery = 2f;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static float _nextSend;
     private static bool _applying;
     private static string _zonesScene = "";
@@ -90,12 +90,12 @@ internal static class WorldQuests
             if (id < 0) continue;
             entries.Add((id, (byte)(int)e.state, Mathf.Max(0f, e.endTime - now), e.suspended));
         }
-        W.Reset(); W.U8(Kind); W.U8(OpState); W.I32(StableHash.Of(Dungeons.Place));
-        W.U16((ushort)entries.Count);
-        foreach (var (id, state, left, suspended) in entries) { W.I32(id); W.U8(state); W.F32(left); W.U8((byte)(suspended ? 1 : 0)); }
-        W.U16((ushort)Zones.Count);
-        foreach (var kv in Zones) { W.U32(kv.Key); W.I32(kv.Value != null ? QuestId(kv.Value.CurrentQuest) : -1); }
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpState); Writer.I32(StableHash.Of(Dungeons.Place));
+        Writer.U16((ushort)entries.Count);
+        foreach (var (id, state, left, suspended) in entries) { Writer.I32(id); Writer.U8(state); Writer.F32(left); Writer.U8((byte)(suspended ? 1 : 0)); }
+        Writer.U16((ushort)Zones.Count);
+        foreach (var kv in Zones) { Writer.U32(kv.Key); Writer.I32(kv.Value != null ? QuestId(kv.Value.CurrentQuest) : -1); }
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void SendSoon() => _nextSend = Mathf.Min(_nextSend, Time.unscaledTime + 0.2f);
@@ -124,7 +124,7 @@ internal static class WorldQuests
             // 1. quests that ended there: the game's end here (abandon, the zone lets go of it)
             foreach (var (id, e) in mine)
                 if ((int)e.state == Active && theirs.TryGetValue(id, out var t) && t.state != Active)
-                    try { m.Expire(e); } catch (Exception ex) { Plugin.L.LogWarning("World quest end: " + ex.Message); }
+                    try { m.Expire(e); } catch (Exception ex) { Plugin.ModLog.LogWarning("World quest end: " + ex.Message); }
             // 2. what each zone offers
             foreach (var (key, questId) in zones)
             {
@@ -133,13 +133,13 @@ internal static class WorldQuests
                 RPGWorldQuest wq = null;
                 if (questId >= 0) foreach (var e in mine.Values) if (QuestId(e.quest) == questId) { wq = e.quest; break; }
                 z.CurrentQuest = wq;
-                try { z.CurrentQuestChanged?.Invoke(wq); } catch { }
+                try { z.CurrentQuestChanged?.Invoke(wq); } catch (Exception exception) { Safe.Warn("World quest zone", exception); }
                 z.waitingForCooldown = false;
             }
             // 3. quests that started there: the game's start here (auto-accept in its zone)
             foreach (var (id, e) in mine)
                 if ((int)e.state != Active && theirs.TryGetValue(id, out var t) && t.state == Active)
-                    try { m.Activate(e); } catch (Exception ex) { Plugin.L.LogWarning("World quest start: " + ex.Message); }
+                    try { m.Activate(e); } catch (Exception ex) { Plugin.ModLog.LogWarning("World quest start: " + ex.Message); }
             // 4. their timers
             float now = Time.time;
             foreach (var (id, e) in mine)
@@ -157,8 +157,8 @@ internal static class WorldQuests
     private static void Completed(RPGQuest quest)
     {
         if (!Following || quest == null) return;
-        W.Reset(); W.U8(Kind); W.U8(OpCompleted); W.I32(StableHash.Of(Dungeons.Place)); W.I32(quest.ID);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpCompleted); Writer.I32(StableHash.Of(Dungeons.Place)); Writer.I32(quest.ID);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnCompleted(byte from, ref NetReader r)
@@ -171,8 +171,8 @@ internal static class WorldQuests
         {
             var e = kv.Value;
             if (e == null || QuestId(e.quest) != questId || (int)e.state != 1) continue;
-            Plugin.L.LogInfo($"World quest {questId} completed by {Groups.Name(from)}: ends for the area");
-            try { m.OnQuestCompleted(e.quest.quest); } catch (Exception ex) { Plugin.L.LogWarning("World quest complete: " + ex.Message); }
+            Plugin.ModLog.LogInfo($"World quest {questId} completed by {Groups.Name(from)}: ends for the area");
+            try { m.OnQuestCompleted(e.quest.quest); } catch (Exception ex) { Plugin.ModLog.LogWarning("World quest complete: " + ex.Message); }
             SendSoon();
             break;
         }
@@ -226,7 +226,7 @@ internal static class WorldQuests
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(WorldQuestManager), nameof(WorldQuestManager.OnQuestCompleted))]
-        private static void QuestCompleted(RPGQuest __0) { try { if (!_applying) Completed(__0); } catch { } }
+        private static void QuestCompleted(RPGQuest __0) { try { if (!_applying) Completed(__0); } catch (Exception exception) { Safe.Warn("World quest completed", exception); } }
 
         // the area's machine: changes go out at once
         [HarmonyPostfix]

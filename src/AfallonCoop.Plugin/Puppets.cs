@@ -165,7 +165,7 @@ internal static class Puppets
             q.MaterialsAtFrame = Time.frameCount + 1;
         if (All.TryGetValue(info.Id, out var p) && p.Go != null && p.VisualSig != info.VisualSignature)
         {
-            Plugin.L.LogInfo($"Player #{info.Id} changed look/gear, rebuilding model");
+            Plugin.ModLog.LogInfo($"Player #{info.Id} changed look/gear, rebuilding model");
             Destroy(p);
         }
     }
@@ -255,7 +255,7 @@ internal static class Puppets
                 Prof.Count("materials.apply");
                 int n = MaterialSnapshot.Apply(p.Go.transform.GetComponentInChildren<Animator>()?.transform ?? p.Go.transform, cur.Materials);
                 p.MaterialsApplied = cur.Materials;
-                Plugin.L.LogInfo($"Applied {n} material sets to #{p.Id}");
+                Plugin.ModLog.LogInfo($"Applied {n} material sets to #{p.Id}");
             }
             ApplyGearState(p, latest);
             ModelParts.Apply(p.Parts, latest.ActiveParts);
@@ -300,7 +300,7 @@ internal static class Puppets
         p.MaterialsAtFrame = Time.frameCount + 2; // stowing/drawing can recompose materials
         p.MaterialsApplied = null;
         try { p.Appearance.UpdateWeaponStates(armed); }
-        catch (Exception e) { Plugin.L.LogWarning("UpdateWeaponStates failed: " + e.Message); p.Appearance = null; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("UpdateWeaponStates failed: " + e.Message); p.Appearance = null; }
     }
 
     private static void ApplyAnimator(Puppet p, PlayerStateMsg m, float dt) => p.Follow.Apply(p.Anim, p.AnimParams.Current, m.Layers, dt);
@@ -332,12 +332,12 @@ internal static class Puppets
         if (info.RaceId < 0) return false; // character info not here yet; retry shortly instead of a placeholder
         GameObject go = null;
         try { go = BuildFromRace(p, info); }
-        catch (Exception e) { Plugin.L.LogWarning($"Model for #{p.Id} from race prefab failed: {e.Message}"); }
+        catch (Exception e) { Plugin.ModLog.LogWarning($"Model for #{p.Id} from race prefab failed: {e.Message}"); }
         if (go == null)
         {
             go = BuildFromLocalCopy();
             if (go == null) return false;
-            Plugin.L.LogInfo($"Player #{p.Id}: using a copy of the local model (fallback)");
+            Plugin.ModLog.LogInfo($"Player #{p.Id}: using a copy of the local model (fallback)");
         }
 
         go.name = $"AfCoop_Player_{p.Id}";
@@ -360,9 +360,9 @@ internal static class Puppets
     {
         if (info.RaceId < 0) return null;
         var key = GameInfo.RacePrefabKey(info.RaceId, info.Gender, out _, out _);
-        if (string.IsNullOrEmpty(key)) { Plugin.L.LogWarning($"No prefab key for race {info.RaceId} '{info.Gender}'"); return null; }
+        if (string.IsNullOrEmpty(key)) { Plugin.ModLog.LogWarning($"No prefab key for race {info.RaceId} '{info.Gender}'"); return null; }
         var prefab = SoftAssets.Load<GameObject>(key);
-        if (prefab == null) { Plugin.L.LogWarning($"Prefab '{key}' did not load"); return null; }
+        if (prefab == null) { Plugin.ModLog.LogWarning($"Prefab '{key}' did not load"); return null; }
 
         var go = Object.Instantiate(prefab, _holder.transform);
         // Rule-driven parts (stealth aura...) follow the owner's state; record them before their rule scripts go.
@@ -393,7 +393,7 @@ internal static class Puppets
         // Start() of the appearance scripts re-applies defaults and resets materials, so dress after it ran.
         p.DressInfo = info.Clone();
         p.DressAtFrame = Time.frameCount + 2;
-        Plugin.L.LogInfo($"Built model for #{p.Id} '{info.CharacterName}' from '{key}' (removed {removed} components, armor {info.Armor.Count}, weapons {info.Weapons.Count(w => w > 0)})");
+        Plugin.ModLog.LogInfo($"Built model for #{p.Id} '{info.CharacterName}' from '{key}' (removed {removed} components, armor {info.Armor.Count}, weapons {info.Weapons.Count(w => w > 0)})");
         return go;
     }
 
@@ -407,7 +407,7 @@ internal static class Puppets
         if (mod != null && !string.IsNullOrEmpty(info.Appearance))
         {
             try { mod.ApplySerialized(info.Appearance); }
-            catch (Exception e) { Plugin.L.LogWarning("ApplySerialized failed: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("ApplySerialized failed: " + e.Message); }
         }
         var look = p.Appearance;
         if (look == null) return;
@@ -417,14 +417,14 @@ internal static class Puppets
             var item = GameInfo.Item(id);
             if (item == null) continue;
             try { look.ShowArmor(item, null); }
-            catch (Exception e) { Plugin.L.LogWarning($"ShowArmor({id}) failed: {e.Message}"); }
+            catch (Exception e) { Plugin.ModLog.LogWarning($"ShowArmor({id}) failed: {e.Message}"); }
         }
         for (int i = 0; i < info.Weapons.Count; i++)
         {
             var item = GameInfo.Item(info.Weapons[i]);
             if (item == null) continue;
             try { look.ShowWeapon(item, i + 1, null, false); }
-            catch (Exception e) { Plugin.L.LogWarning($"ShowWeapon({info.Weapons[i]}) failed: {e.Message}"); }
+            catch (Exception e) { Plugin.ModLog.LogWarning($"ShowWeapon({info.Weapons[i]}) failed: {e.Message}"); }
         }
         try { look.ReapplyEquippedBodyCulling(); } catch { /* optional */ }
         p.Armed = null; // re-apply armed/stowed from the next snapshot

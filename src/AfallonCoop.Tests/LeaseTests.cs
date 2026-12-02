@@ -29,10 +29,10 @@ public class LeaseTests
     {
         _r.Subscribe(C2, S, 0);
         _r.Subscribe(C3, S, 0);
-        uint e = _r.Get(S).Epoch;
+        uint e = _r.Get(S)!.Epoch;
         _r.Unsubscribe(C2, S, 5);
         Assert.Equal(C3, _r.OwnerOf(S));
-        Assert.True(_r.Get(S).Epoch > e);
+        Assert.True(_r.Get(S)!.Epoch > e);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class LeaseTests
         _r.SetCombat(C2, S, true, 1);
         _r.Unsubscribe(C2, S, 2, leftPlace: true);   // ran out of the dungeon: the mobs are gone on C2's machine
         Assert.Equal(C3, _r.OwnerOf(S));
-        Assert.False(_r.Get(S).InCombat);
+        Assert.False(_r.Get(S)!.InCombat);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class LeaseTests
         _r.SetCombat(C1, S, true, 1);
         _r.PlayerLeft(C1, 2);
         Assert.Equal(Host, _r.OwnerOf(S));
-        Assert.False(_r.Get(S).InCombat);
+        Assert.False(_r.Get(S)!.InCombat);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public class LeaseTests
         _r.Subscribe(C1, S, 0);
         _r.Subscribe(C2, S, 0);
         _r.SetCombat(C2, S, true, 1);
-        Assert.False(_r.Get(S).InCombat);
+        Assert.False(_r.Get(S)!.InCombat);
     }
 
     [Fact]

@@ -41,24 +41,25 @@ internal static class CoopManager
         {
             var n = Plugin.CfgPlayerName.Value;
             if (!string.IsNullOrWhiteSpace(n)) return n.Trim();
-            return SteamReady ? SteamPlatform.MyName : Environment.UserName;
+            return SteamPlatform.Initialized ? SteamPlatform.MyName : Environment.UserName;
         }
     }
 
-    public static bool SteamReady
+    /// <summary>
+    /// Starts Steam once (and subscribes its events), then says whether it is usable. The first call has a side
+    /// effect, so call it explicitly where Steam is about to be used, not from a property.
+    /// </summary>
+    public static bool EnsureSteam()
     {
-        get
+        if (!_steamTried)
         {
-            if (!_steamTried)
-            {
-                _steamTried = true;
-                SteamPlatform.Log += m => Plugin.L.LogInfo("[Steam] " + m);
-                SteamPlatform.JoinHostRequested += host => JoinSteamHost(host);
-                if (!SteamPlatform.Init(Plugin.CfgSteamAppId.Value))
-                    Plugin.L.LogWarning("Steam unavailable: " + SteamPlatform.InitError + " (LAN/IP still works)");
-            }
-            return SteamPlatform.Initialized;
+            _steamTried = true;
+            SteamPlatform.Log += m => Plugin.ModLog.LogInfo("[Steam] " + m);
+            SteamPlatform.JoinHostRequested += host => JoinSteamHost(host);
+            if (!SteamPlatform.Init(Plugin.CfgSteamAppId.Value))
+                Plugin.ModLog.LogWarning("Steam unavailable: " + SteamPlatform.InitError + " (LAN/IP still works)");
         }
+        return SteamPlatform.Initialized;
     }
 
     private static SessionConfig Config(bool host) => new()
@@ -142,13 +143,12 @@ internal static class CoopManager
             _enterWorld = null;
             _resumingEnter = true;
             try { enter(); }
-            catch (Exception e) { Plugin.L.LogWarning("Entering the world: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Entering the world: " + e.Message); }
             finally { _resumingEnter = false; }
         }
         else if (!Active && !Busy)
         {
-            _enterWorld = null; // the join failed: stay in the menu with the reason
-            Hud.Notify("Could not join: " + LastError);
+            JoinFailed(); // the join failed: stay in the menu with the reason
         }
     }
 
@@ -160,12 +160,19 @@ internal static class CoopManager
         Hud.Notify("Joining " + label + "...");
         join();
         // A join that fails at once (bad code or address) leaves no session: back to the menu with the reason.
-        if (!Active && !Busy && GameInfo.InWorld)
+        if (!Active && !Busy && GameInfo.InWorld) JoinFailed();
+    }
+
+    /// <summary>A join that did not take: says why, then back to the menu (or stays there, ready to try again).</summary>
+    private static void JoinFailed()
+    {
+        Hud.Notify("Could not join: " + LastError);
+        if (GameInfo.InWorld)
         {
-            Hud.Notify("Could not join: " + LastError);
             _wasInWorld = false;
             PauseController.BackToMainMenu();
         }
+        else _enterWorld = null;
     }
 
     public static void CancelPendingHost() => PendingHost = CoopMode.Off;
@@ -184,7 +191,7 @@ internal static class CoopManager
         try
         {
             var t = LiteNetTransport.Host(Plugin.CfgPort.Value);
-            t.Log = m => Plugin.L.LogWarning(m);
+            t.Log = m => Plugin.ModLog.LogWarning(m);
             t.DiscoveryInfo = () => $"{LocalName}|{Session?.PlayerCount ?? 1}/{ProtocolInfo.MaxPlayers}|{Plugin.Version}|{(string.IsNullOrEmpty(Plugin.CfgHostPassword.Value) ? 0 : 1)}";
             Begin(CoopSession.StartHost(Condition(t), Config(true), () => Now), CoopMode.HostLan);
         }
@@ -194,7 +201,7 @@ internal static class CoopManager
     public static void HostSteam()
     {
         if (Active || Busy) return;
-        if (!SteamReady) { Fail("Steam is not available: " + SteamPlatform.InitError); return; }
+        if (!EnsureSteam()) { Fail("Steam is not available: " + SteamPlatform.InitError); return; }
         try
         {
             var t = SteamTransport.Host();
@@ -204,7 +211,7 @@ internal static class CoopManager
             SteamPlatform.CreateLobby(LocalName, Plugin.Version, (ok, info) =>
             {
                 Busy = false;
-                if (ok) Plugin.L.LogInfo("Steam lobby created");
+                if (ok) Plugin.ModLog.LogInfo("Steam lobby created");
                 else LastError = info + " (friends can still join from your Steam profile if the lobby appears later)";
             });
         }
@@ -232,7 +239,7 @@ internal static class CoopManager
         try
         {
             var t = LiteNetTransport.Connect(host, port);
-            t.Log = m => Plugin.L.LogWarning(m);
+            t.Log = m => Plugin.ModLog.LogWarning(m);
             Begin(CoopSession.StartClient(Condition(t), Config(false), () => Now), CoopMode.Client);
         }
         catch (Exception e) { Fail(e.Message); }
@@ -243,10 +250,10 @@ internal static class CoopManager
         Busy = false;
         if (Active)
         {
-            Plugin.L.LogWarning("Ignoring Steam join request: already in a session.");
+            Plugin.ModLog.LogWarning("Ignoring Steam join request: already in a session.");
             return;
         }
-        if (!SteamReady) { Fail("Steam is not available."); return; }
+        if (!EnsureSteam()) { Fail("Steam is not available."); return; }
         try { Begin(CoopSession.StartClient(Condition(SteamTransport.Connect(host)), Config(false), () => Now), CoopMode.Client); }
         catch (Exception e) { Fail(e.Message); }
     }
@@ -254,7 +261,7 @@ internal static class CoopManager
     /// <summary>A friend's Steam lobby: the session starts when the lobby is entered (JoinSteamHost).</summary>
     public static void JoinFriendLobby(CSteamID lobby)
     {
-        if (Active || !SteamReady) return;
+        if (Active || !EnsureSteam()) return;
         LastError = "";
         Busy = true;
         _busySince = Now;
@@ -295,7 +302,7 @@ internal static class CoopManager
                         System.Globalization.CultureInfo.InvariantCulture, out var loss)) Net.Conditions.LossPercent = loss;
             }
         }
-        if (Net.Conditions.Active) Plugin.L.LogWarning("Network simulation on: " + Net.Conditions);
+        if (Net.Conditions.Active) Plugin.ModLog.LogWarning("Network simulation on: " + Net.Conditions);
         return Net;
     }
 
@@ -304,12 +311,12 @@ internal static class CoopManager
         LastError = "";
         Session = s;
         Mode = mode;
-        s.Log += m => Plugin.L.LogInfo("[Session] " + m);
+        s.Log += m => Plugin.ModLog.LogInfo("[Session] " + m);
         if (s.IsHost) s.IsBanned = BanList.IsBanned;
         s.Closed += reason =>
         {
             LastError = reason;
-            Plugin.L.LogInfo("Session closed: " + reason);
+            Plugin.ModLog.LogInfo("Session closed: " + reason);
         };
         s.PlayerJoined += p => { AuctionSync.OnPlayerJoined(p.Id); Hud.Notify($"{p.Name} joined"); Puppets.OnInfo(p); FxPrewarm.Enqueue(p.FxPrewarm); };
         s.PlayerInfoChanged += p => { Puppets.OnInfo(p); FxPrewarm.Enqueue(p.FxPrewarm); GroupFrames.OnInfo(p); };
@@ -331,29 +338,18 @@ internal static class CoopManager
         s.PauseChanged += (paused, reason) =>
             Hud.Notify(paused ? (reason == PauseReason.Host ? "Host paused the game" : "Everyone is in the menu: paused") : "Game resumed");
         PlayerSync.Reset();
-        Plugin.L.LogInfo($"Session started: {mode} via {s.Transport}");
+        Plugin.ModLog.LogInfo($"Session started: {mode} via {s.Transport}");
     }
 
     public static void Leave()
     {
         var s = Session;
-        Trade.Reset(); // while the session (names) and the shells are still there
-        GroupLoot.Reset();
-        GroupFinder.Reset();
-        FxSync.Reset();
+        CoopModules.ResetBeforeLeavingSession(); // while the session (names) and the shells are still there
         Session = null;
         Mode = CoopMode.Off;
         Busy = false;
-        Puppets.Clear();
-        VisualMirror.Clear();
-        MobSync.Reset();
-        PlayerShells.Clear();
-        MapMarkers.Clear();
-        ShellStats.Reset();
-        Dungeons.Reset();
-        WorldClock.Reset();
-        AuctionSync.Reset();
-        try { s?.Dispose(); } catch (Exception e) { Plugin.L.LogWarning(e.Message); }
+        CoopModules.ResetAfterLeavingSession();
+        try { s?.Dispose(); } catch (Exception e) { Plugin.ModLog.LogWarning(e.Message); }
         if (SteamPlatform.Initialized) SteamPlatform.LeaveLobby();
     }
 
@@ -361,7 +357,7 @@ internal static class CoopManager
     {
         LastError = msg;
         Busy = false;
-        Plugin.L.LogWarning(msg);
+        Plugin.ModLog.LogWarning(msg);
     }
 
     private static bool _wasInWorld;
@@ -388,9 +384,7 @@ internal static class CoopManager
         {
             Busy = false; _busySince = 0;
             LastError = "The Steam lobby did not answer.";
-            Hud.Notify("Could not join: " + LastError);
-            if (inWorld) { _wasInWorld = false; PauseController.BackToMainMenu(); }
-            else if (_enterWorld != null) { _enterWorld = null; }
+            JoinFailed();
         }
         // A lobby Steam never makes: hosting goes on (friends join from the Steam profile), only the wait ends.
         if (Busy && Mode == CoopMode.HostSteam && Now - _busySince > 15)
@@ -407,7 +401,7 @@ internal static class CoopManager
                 bool host = Mode != CoopMode.Client;
                 Leave();
                 Hud.Notify(host ? "Hosting stopped (main menu)" : "Left co-op (main menu)");
-                Plugin.L.LogInfo("Back in the main menu: session closed");
+                Plugin.ModLog.LogInfo("Back in the main menu: session closed");
             }
         }
 
@@ -430,57 +424,13 @@ internal static class CoopManager
             }
         }
 
-        Prof.Run("pause", PauseController.Update);
-        if (Connected) Prof.Run("playersync", () => PlayerSync.Update(Session, Now));
-        Prof.Run("puppets.update", () => Puppets.Update(Now));
-        Prof.Run("fx.play", FxSync.Update);
-        if (Connected) Prof.Run("mirror", VisualMirror.Update);
-        if (Connected) Prof.Run("groups", Groups.Update);
-        if (Connected) Prof.Run("finder", GroupFinder.Update);
-        if (Connected) Prof.Run("states", StateSync.Update);
-        if (Connected) Prof.Run("shell stats", ShellStats.Update);
-        if (Connected) Prof.Run("battlegrounds", Battlegrounds.Update);
-        if (Connected) Prof.Run("clock", WorldClock.Update);
-        if (Connected) Prof.Run("weather", WorldClock.FollowEcosystems);
-        if (Connected) Prof.Run("trade", Trade.Update);
-        if (Connected) Prof.Run("loot", GroupLoot.Update);
-        if (Connected) Prof.Run("meter", MeterSync.Update);
-        if (Connected) Prof.Run("friends", Friends.Update);
-        if (Connected) Prof.Run("auction", AuctionSync.Update);
-        if (Connected) Prof.Run("corruption", Corruption.Update);
-        if (Connected) Prof.Run("challenges", Challenges.Update);
-        Prof.Run("rules", WorldRules.Update);
-        if (Connected) Prof.Run("world quests", WorldQuests.Update);
-        if (Connected) Prof.Run("houses", Housing.Update);
-        if (Connected) Prof.Run("boss phases", BossPhases.Update);
-        Prof.Run("flights", FlightVisual.Update);
-        Prof.Run("player actions", PlayerActions.Update);
-        if (Connected) Prof.Run("inspect", Inspect.Update);
-        if (Connected) Prof.Run("dungeons", Dungeons.Update);
-        if (Connected) Prof.Run("mounts", MountVisual.Tick);
-        Prof.Run("group.panel", GroupPanel.Update);
-        Prof.Run("mobs", () => MobSync.Update(Now));
-        Prof.Run("fx.prewarm", FxPrewarm.Update);
-        if (Connected && GameInfo.InWorld) { AssetIndex.BuildIfNeeded(); EntryIndex.BuildIfNeeded(); }
-        Prof.Run("menu", MainMenuUI.Update);
-        Prof.Run("hud", Hud.Update);
-#if DEBUG // F6/F7/F8 and the test scripts' command file
-        Prof.Run("devtools", DevTools.Update);
-        Prof.Run("devbridge", DevBridge.Update);
-#endif
+        CoopModules.RunFrame(Connected, GameInfo.InWorld);
     }
 
     public static void LateUpdate()
     {
         PauseController.LateUpdate();
-        Prof.Run("puppets", () => Puppets.LateUpdate(Now));
-        Prof.Run("mirror.late", VisualMirror.LateUpdate);
-        Prof.Run("mobs.late", () => MobSync.LateUpdate(Now));
-        Prof.Run("shells", PlayerShells.LateUpdate);
-        Prof.Run("map markers", MapMarkers.Update);
-        Prof.Run("riders", PlayerActions.LateUpdate);
-        Prof.Run("flights.late", FlightVisual.LateUpdate);
-        Prof.Run("hud.labels", Hud.LateUpdate);
+        CoopModules.RunLate();
         Prof.EndFrame();
     }
 

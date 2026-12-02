@@ -16,9 +16,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class FlightVisual
 {
-    public const byte Kind = 33;
+    public const byte Kind = (byte)WorldKind.Flight;
     private const byte OpStart = 1, OpState = 2, OpStop = 3;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     // ---------------- mine ----------------
 
@@ -35,8 +35,8 @@ internal static class FlightVisual
     private static void Send(byte op, string text)
     {
         if (!CoopManager.Connected) return;
-        W.Reset(); W.U8(Kind); W.U8(op); W.Str(text ?? "");
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(op); Writer.Str(text ?? "");
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     // ---------------- theirs ----------------
@@ -55,7 +55,7 @@ internal static class FlightVisual
         foreach (var kv in BLINK.RPGBuilder.Managers.GameDatabase.Instance.GetNPCs())
         {
             FlightPathNetwork n = null;
-            try { n = kv.Value?.GetFlightNetwork(); } catch { }
+            try { n = kv.Value?.GetFlightNetwork(); } catch { /* no flight network */ }
             if (n != null && n.NetworkID == id) return n;
         }
         return null;
@@ -73,7 +73,7 @@ internal static class FlightVisual
     {
         if (Dragons.ContainsKey(player)) return;
         var net = FindNetwork(networkId);
-        if (net?.DragonPrefab == null) { Plugin.L.LogWarning($"Flight: no route network '{networkId}' here"); return; }
+        if (net?.DragonPrefab == null) { Plugin.ModLog.LogWarning($"Flight: no route network '{networkId}' here"); return; }
         var go = Object.Instantiate(net.DragonPrefab);
         go.name = "AfCoop_Dragon_" + player;
         go.transform.localScale = net.DragonScale;
@@ -92,21 +92,21 @@ internal static class FlightVisual
         var d = new Dragon { Go = go, Anim = anim, Seat = FindBone(go.transform, net.RiderBoneName) ?? go.transform, Offset = net.RiderOffset };
         Dragons[player] = d;
         Play(d, net.FlyingState); // until the rider's own state comes
-        Plugin.L.LogInfo($"Flight: {Groups.Name(player)} flies ({networkId})");
+        Plugin.ModLog.LogInfo($"Flight: {Groups.Name(player)} flies ({networkId})");
     }
 
     private static void Hide(byte player)
     {
         if (!Dragons.Remove(player, out var d)) return;
         if (d.Go != null) Object.Destroy(d.Go);
-        Plugin.L.LogInfo($"Flight: {Groups.Name(player)} landed");
+        Plugin.ModLog.LogInfo($"Flight: {Groups.Name(player)} landed");
     }
 
     private static void Play(Dragon d, string state)
     {
         if (d.Anim == null || string.IsNullOrEmpty(state) || d.State == state) return;
         d.State = state;
-        try { if (d.Anim.HasState(0, Animator.StringToHash(state))) d.Anim.CrossFadeInFixedTime(state, 0.18f); } catch { }
+        try { if (d.Anim.HasState(0, Animator.StringToHash(state))) d.Anim.CrossFadeInFixedTime(state, 0.18f); } catch { /* the animator lacks that state */ }
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -176,21 +176,21 @@ internal static class FlightVisual
                 _nextResend = Time.unscaledTime + 3f;
                 Send(OpStart, _network);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Flight start: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Flight start: " + e.Message); }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(FlightPathRide), nameof(FlightPathRide.PlayDragon))]
         private static void Played(FlightPathRide __instance, string __0)
         {
-            try { if (__instance == _ride && __0 != null && __0 != _state) { _state = __0; Send(OpState, __0); } } catch { }
+            try { if (__instance == _ride && __0 != null && __0 != _state) { _state = __0; Send(OpState, __0); } } catch (Exception exception) { Safe.Warn("Flight state", exception); }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(FlightPathRide), nameof(FlightPathRide.Restore))]
         private static void Ended(FlightPathRide __instance)
         {
-            try { if (__instance == _ride) { _ride = null; Send(OpStop, ""); } } catch { }
+            try { if (__instance == _ride) { _ride = null; Send(OpStop, ""); } } catch (Exception exception) { Safe.Warn("Flight state", exception); }
         }
     }
 }

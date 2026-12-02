@@ -30,7 +30,7 @@ internal static class AssetIndex
         {
             Animations.Build(); Effects.Build(); Sounds.Build(); Sockets.Build();
         });
-        Plugin.L.LogInfo($"Asset index: {Animations.Summary} animations, {Effects.Summary} effects, {Sounds.Summary} sounds, {Sockets.Summary} sockets");
+        Plugin.ModLog.LogInfo($"Asset index: {Animations.Summary} animations, {Effects.Summary} effects, {Sounds.Summary} sounds, {Sockets.Summary} sockets");
     }
 
     public sealed class Index<T> where T : RPGBuilderDatabaseEntry

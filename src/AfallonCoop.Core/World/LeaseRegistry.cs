@@ -32,11 +32,11 @@ public sealed class LeaseRegistry
     private readonly Dictionary<string, Lease> _leases = new();
 
     /// <summary>The lease whose owner changed (NoOwner = dormant) and why.</summary>
-    public event Action<Lease, string> OwnerChanged;
+    public event Action<Lease, string>? OwnerChanged;
 
     public IReadOnlyDictionary<string, Lease> All => _leases;
 
-    public Lease Get(string key) => _leases.TryGetValue(key, out var lease) ? lease : null;
+    public Lease? Get(string key) => _leases.TryGetValue(key, out var lease) ? lease : null;
 
     public byte OwnerOf(string key) => Get(key)?.Owner ?? NoOwner;
 

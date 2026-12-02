@@ -92,7 +92,7 @@ internal static class MaterialSnapshot
             renderer.sharedMaterials = mats;
             applied++;
         }
-        if (missing > 0) Plugin.L.LogInfo($"Materials: {missing} renderers kept their own (material not loaded here)");
+        if (missing > 0) Plugin.ModLog.LogInfo($"Materials: {missing} renderers kept their own (material not loaded here)");
         return applied;
     }
 

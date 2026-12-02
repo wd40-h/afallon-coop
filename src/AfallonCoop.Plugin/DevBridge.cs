@@ -68,6 +68,16 @@ internal static class DevBridge
         var arg = sp < 0 ? "" : line.Substring(sp + 1).Trim();
         var mm = MainMenuManager.Instance;
 
+        return RunLocal(cmd, arg, mm)
+            ?? RunWorld(cmd, arg)
+            ?? RunSystems(cmd, arg)
+            ?? RunCharacter(cmd, arg)
+            ?? RunEntities(cmd, arg)
+            ?? RunDiagnostics(cmd, arg);
+    }
+
+    private static string RunLocal(string cmd, string arg, MainMenuManager mm)
+    {
         switch (cmd)
         {
             case "help": return Help(arg); // help [part]: the commands (with their notes) whose name or note has that part
@@ -142,6 +152,14 @@ internal static class DevBridge
                     rep += $"  puppet #{v.id}: children={v.tr.GetComponentsInChildren<Transform>(true).Length} particles={v.tr.GetComponentsInChildren<ParticleSystem>(true).Length} audio={v.tr.GetComponentsInChildren<AudioSource>(true).Length}" + Environment.NewLine;
                 return rep;
             }
+            default: return null;
+        }
+    }
+
+    private static string RunWorld(string cmd, string arg)
+    {
+        switch (cmd)
+        {
             case "mobs":
             {
                 var sb = new System.Text.StringBuilder();
@@ -363,7 +381,7 @@ internal static class DevBridge
                 {
                     string nm; try { nm = e?.GetNPCData()?.entryName; } catch { nm = null; }
                     if (nm != null && nm.Contains("Skywarden") && Vector3.Distance(e.transform.position, me.transform.position) < 15f)
-                        try { BLINK.RPGBuilder.Travel.FlightMaster.OpenForNPC(e); } catch { }
+                        try { BLINK.RPGBuilder.Travel.FlightMaster.OpenForNPC(e); } catch { /* dev: the flight master may be busy */ }
                 }
                 BLINK.RPGBuilder.Travel.FlightMaster best = null; float bd = float.MaxValue;
                 foreach (var fm in UnityEngine.Object.FindObjectsOfType<BLINK.RPGBuilder.Travel.FlightMaster>())
@@ -441,6 +459,14 @@ internal static class DevBridge
             case "bosstrace": return BossTrace.Set(arg);
             case "telegraphs": return BossTrace.Abilities();
             case "bosses": { var t = BLINK.RPGBuilder.World.DungeonTimerManager.Instance; if (t?.BossNPCs == null) return "no boss list here"; var l = new System.Collections.Generic.List<string>(); foreach (var b in t.BossNPCs) if (b != null) l.Add($"{b.ID}:{b.entryName}"); return string.Join(" | ", l); }
+            default: return null;
+        }
+    }
+
+    private static string RunSystems(string cmd, string arg)
+    {
+        switch (cmd)
+        {
             case "house": return Housing.Dev();
             case "props": // the game's properties
             {
@@ -490,7 +516,7 @@ internal static class DevBridge
                         var it = kv.Value;
                         if (it == null || string.IsNullOrEmpty(it.buildingPrefabKey)) continue;
                         var comps = new System.Collections.Generic.List<string>();
-                        try { var go = it.GetBuildingPrefab(); if (go != null) foreach (var c in go.GetComponentsInChildren<Component>(true)) { var t = c.GetIl2CppType().Name; if (!comps.Contains(t) && t is not ("Transform" or "MeshFilter" or "MeshRenderer" or "BoxCollider" or "MeshCollider" or "LODGroup")) comps.Add(t); } } catch { }
+                        try { var go = it.GetBuildingPrefab(); if (go != null) foreach (var c in go.GetComponentsInChildren<Component>(true)) { var t = c.GetIl2CppType().Name; if (!comps.Contains(t) && t is not ("Transform" or "MeshFilter" or "MeshRenderer" or "BoxCollider" or "MeshCollider" or "LODGroup")) comps.Add(t); } } catch { /* dev: the prefab may be absent */ }
                         parts.Add($"{it.ID}:{it.entryName} [{string.Join(",", comps)}]");
                     }
                 return string.Join(" | ", parts);
@@ -548,6 +574,14 @@ internal static class DevBridge
                 if (e.equippedWeapons != null) foreach (var x in e.equippedWeapons) if (x?.item != null) wpn.Add(x.item.entryName + (x.temporaryItemDataID >= 0 ? " " + ItemData.Describe(x.temporaryItemDataID) : ""));
                 return $"open={panel.IsOpen()} '{panel.npcNameText?.text}' / '{panel.npcLevelText?.text}' armor=[{string.Join(", ", arm)}] weapons=[{string.Join(", ", wpn)}]";
             }
+            default: return null;
+        }
+    }
+
+    private static string RunCharacter(string cmd, string arg)
+    {
+        switch (cmd)
+        {
             case "travelto": Summon.TravelTo(byte.Parse(arg)); return "asked"; // travelto <player id>
             case "trade": case "tradeanswer": case "tradeoffer": case "tradegold": case "tradeready": case "tradecancel": case "tradeui": case "tradestate": case "bag": case "tradestall": case "fillbag":
                 return Trade.Dev(cmd, arg); // player trade: trade <player id>, tradeanswer [no], tradeoffer <bag slot>, tradegold <n>, tradeready, tradecancel, tradestate, bag
@@ -612,7 +646,7 @@ internal static class DevBridge
             case "clock": // time of day and weather here
             {
                 CozyTimeBridge.TryGetCurrentTime(out int h, out int m);
-                string w = ""; try { w = DistantLands.Cozy.CozyWeather.instance?.currentWeather?.name ?? ""; } catch { }
+                string w = ""; try { w = DistantLands.Cozy.CozyWeather.instance?.currentWeather?.name ?? ""; } catch { /* dev: weather is optional */ }
                 return $"{h:00}:{m:00} weather='{w}'";
             }
             case "forms": // effects that are animal forms (shapeshifting)
@@ -679,6 +713,14 @@ internal static class DevBridge
                 }
                 return "no such bot here";
             }
+            default: return null;
+        }
+    }
+
+    private static string RunEntities(string cmd, string arg)
+    {
+        switch (cmd)
+        {
             case "findbot": // findbot <class or name part>: world bots in this scene (they have a class), nearest first
             case "tpbot":   // tpbot <class or name part>: go to the nearest one
             {
@@ -689,7 +731,7 @@ internal static class DevBridge
                     var m = ce?.TryCast<BLINK.RPGBuilder.Combat.MobCombatEntity>();
                     if (m == null || m.Dead) continue;
                     string cls = "";
-                    try { cls = m.ClassProgression?.Build?.Class?.entryName ?? ""; } catch { }
+                    try { cls = m.ClassProgression?.Build?.Class?.entryName ?? ""; } catch { /* dev: no class here */ }
                     string nm = m.GetNPCData()?.entryName ?? m.name;
                     if (cls.Length == 0 && !MobSync.IsCopy(m)) continue; // not a world bot (copies have no class here)
                     if (arg.Length > 0 && cls.IndexOf(arg, StringComparison.OrdinalIgnoreCase) < 0 && nm.IndexOf(arg, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -770,6 +812,14 @@ internal static class DevBridge
                 if (st != null) foreach (var x in st) if (x != null) rows.Add($"{x.stateEffectID} '{x.stateName}' rank={x.effectRankIndex}");
                 return rows.Count + ": " + string.Join(" | ", rows);
             }
+            default: return null;
+        }
+    }
+
+    private static string RunDiagnostics(string cmd, string arg)
+    {
+        switch (cmd)
+        {
             case "sprites": // sprites <name part>: loaded sprites (name, size, texture)
             {
                 var rows = new System.Collections.Generic.List<string>();

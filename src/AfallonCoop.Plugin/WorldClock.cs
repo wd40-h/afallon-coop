@@ -12,7 +12,7 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class WorldClock
 {
-    public const byte Kind = 15;
+    public const byte Kind = (byte)WorldKind.WorldClock;
     private const float SendEvery = 5f;
     private const int MaxDriftMinutes = 2;
     private const float WeatherTransition = 10f;
@@ -21,7 +21,7 @@ internal static class WorldClock
     private static string _hostWeather = "";
     private static int _hostWeatherScene;
     private static float _nextWeatherCheck;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private static DistantLands.Cozy.CozyWeather Cozy
     {
@@ -74,23 +74,23 @@ internal static class WorldClock
             if (Time.unscaledTime < _nextSend || s.PlayerCount < 2) return;
             _nextSend = Time.unscaledTime + SendEvery;
             if (!CozyTimeBridge.TryGetCurrentTime(out int h, out int m)) return;
-            W.Reset(); W.U8(Kind); W.U8((byte)h); W.U8((byte)m);
-            W.I32(StableHash.Of(Dungeons.Place)); W.Str(WeatherName());
+            Writer.Reset(); Writer.U8(Kind); Writer.U8((byte)h); Writer.U8((byte)m);
+            Writer.I32(StableHash.Of(Dungeons.Place)); Writer.Str(WeatherName());
             // Each ecosystem (the scene's and its biomes') runs its own forecast: its weather and time to the next change.
             var ecos = Ecosystems();
-            W.U8((byte)Math.Min(ecos.Length, 32));
+            Writer.U8((byte)Math.Min(ecos.Length, 32));
             for (int i = 0; i < ecos.Length && i < 32; i++)
             {
                 var e = ecos[i];
-                W.Str(Key(e)); W.Str(e.currentWeather != null ? e.currentWeather.name : "");
+                Writer.Str(Key(e)); Writer.Str(e.currentWeather != null ? e.currentWeather.name : "");
                 var ws = e.weightedWeatherProfiles;
                 int n = 0;
                 if (ws != null) foreach (var w in ws) if (w?.profile != null && w.weight > 0.001f && n < 8) n++; // only what shows: the rest fades out there
-                W.U8((byte)n);
+                Writer.U8((byte)n);
                 int k = 0;
-                if (ws != null) foreach (var w in ws) if (w?.profile != null && w.weight > 0.001f && k < n) { W.Str(w.profile.name); W.F32(w.weight); k++; }
+                if (ws != null) foreach (var w in ws) if (w?.profile != null && w.weight > 0.001f && k < n) { Writer.Str(w.profile.name); Writer.F32(w.weight); k++; }
             }
-            s.SendWorld(W.Span);
+            s.SendWorld(Writer.Span);
         }
         else if (Time.unscaledTime >= _nextWeatherCheck)
         {
@@ -127,7 +127,7 @@ internal static class WorldClock
                 if (diff > MaxDriftMinutes) CozyTimeBridge.SetWorldTime(h, m);
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("World time: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("World time: " + e.Message); }
         KeepWeather();
     }
 
@@ -174,11 +174,11 @@ internal static class WorldClock
             {
                 if (p == null || p.name != _hostWeather) continue;
                 cozy.SetWeather(p, WeatherTransition);
-                Plugin.L.LogInfo($"Weather: '{_hostWeather}' (the host's)");
+                Plugin.ModLog.LogInfo($"Weather: '{_hostWeather}' (the host's)");
                 return;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Weather: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Weather: " + e.Message); }
     }
 
     /// <summary>
@@ -237,9 +237,9 @@ internal static class WorldClock
                     w.transitioning = w.weight > 0f;
                 }
             }
-            if (followed && _snap) { _snap = false; Plugin.L.LogInfo("Weather: the host's sky, set at once on arrival"); }
+            if (followed && _snap) { _snap = false; Plugin.ModLog.LogInfo("Weather: the host's sky, set at once on arrival"); }
         }
-        catch (Exception ex) { Plugin.L.LogWarning("Weather follow: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Weather follow: " + ex.Message); }
     }
 
     private static string _followedPlace = "";
@@ -250,7 +250,7 @@ internal static class WorldClock
     {
         if (Taken.Count == 0) return;
         try { foreach (var e in _ecos) if (e != null && Taken.Contains(e.Pointer)) e.weatherTimer = 0f; } // next forecast now
-        catch (Exception ex) { Plugin.L.LogWarning("Weather release: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Weather release: " + ex.Message); }
         Taken.Clear();
         _followedPlace = ""; // back with the host: their sky at once again
     }

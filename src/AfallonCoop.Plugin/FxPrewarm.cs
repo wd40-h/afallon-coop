@@ -30,7 +30,7 @@ internal static class FxPrewarm
         var list = new List<int>();
         foreach (var a in cd.Abilities) if (a != null && a.known) list.Add(a.ID);
         _ids = list;
-        Plugin.L.LogInfo($"Prewarm: I know {_ids.Count} abilities");
+        Plugin.ModLog.LogInfo($"Prewarm: I know {_ids.Count} abilities");
         return _ids;
     }
 
@@ -59,7 +59,7 @@ internal static class FxPrewarm
                 {
                     if (string.IsNullOrEmpty(key) || !Keys.Add(key)) continue;
                     try { SoftAssets.Load<GameObject>(key); Prof.Count("fx.prewarmed"); }
-                    catch (Exception e) { Plugin.L.LogWarning($"Prewarm '{key}' failed: {e.Message}"); }
+                    catch (Exception e) { Plugin.ModLog.LogWarning($"Prewarm '{key}' failed: {e.Message}"); }
                 }
             }
         });

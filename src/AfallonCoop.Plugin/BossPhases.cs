@@ -23,8 +23,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class BossPhases
 {
-    public const byte KindPhase = 29, KindForce = 30, KindChannel = 31, KindHeroic = 32;
-    private static readonly NetWriter W = new();
+    public const byte KindPhase = (byte)WorldKind.BossPhase, KindForce = (byte)WorldKind.BossForce,
+        KindChannel = (byte)WorldKind.BossChannel, KindHeroic = (byte)WorldKind.BossHeroic;
+    private static readonly NetWriter Writer = new();
     private static bool Connected => CoopManager.Connected && CoopManager.Session.PlayerCount > 1 && GameInfo.InWorld;
 
     // ---------------- phases ----------------
@@ -35,8 +36,8 @@ internal static class BossPhases
 
     private static void SendPhase(uint netId, int phase)
     {
-        W.Reset(); W.U8(KindPhase); W.U32(netId); W.I32(phase);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindPhase); Writer.U32(netId); Writer.I32(phase);
+        CoopManager.Session.SendWorld(Writer.Span);
         SentPhase[netId] = phase;
     }
 
@@ -47,9 +48,9 @@ internal static class BossPhases
 
     private static void SendHeroic(uint netId, float mult, List<int> affixes)
     {
-        W.Reset(); W.U8(KindHeroic); W.U32(netId); W.F32(mult); W.U8((byte)affixes.Count);
-        foreach (var a in affixes) W.I32(a);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindHeroic); Writer.U32(netId); Writer.F32(mult); Writer.U8((byte)affixes.Count);
+        foreach (var a in affixes) Writer.I32(a);
+        CoopManager.Session.SendWorld(Writer.Span);
         SentHeroic[netId] = (mult, affixes);
     }
 
@@ -67,7 +68,7 @@ internal static class BossPhases
             foreach (var a in affixes) list.Add((HeroicAffix)a);
             copy.gameObject.AddComponent<HeroicMobStatus>().Init(copy, mult, list);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Heroic copy: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Heroic copy: " + e.Message); }
         finally { _applyingHeroic = false; }
     }
 
@@ -102,8 +103,8 @@ internal static class BossPhases
         var ai = copy.GetComponent<AIEntity>();
         if (ai == null || ai.currentPhaseIndex == phase) return;
         _applyingPhase = true;
-        try { ai.InitPhase(phase); Plugin.L.LogInfo($"Boss phase: {copy.name} enters phase {phase}"); }
-        catch (Exception e) { Plugin.L.LogWarning("Boss phase: " + e.Message); }
+        try { ai.InitPhase(phase); Plugin.ModLog.LogInfo($"Boss phase: {copy.name} enters phase {phase}"); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Boss phase: " + e.Message); }
         finally { _applyingPhase = false; }
     }
 
@@ -128,11 +129,11 @@ internal static class BossPhases
         var me = GameInfo.Player;
         bool casterIsMe = me != null && caster != null && caster.Pointer == me.Pointer;
         if (casterId == 0 && !casterIsMe) return false; // nobody the others know
-        W.Reset(); W.U8(KindForce);
-        if (PlayerShells.TryGetPlayer(target, out var p)) { W.U8(ToPlayer); W.U32(p); }
-        else { W.U8(ToEntity); W.U32(MobSync.SyncedId(target)); }
-        W.U32(casterId); W.I32(effect.ID); W.I32(effectRank);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(KindForce);
+        if (PlayerShells.TryGetPlayer(target, out var p)) { Writer.U8(ToPlayer); Writer.U32(p); }
+        else { Writer.U8(ToEntity); Writer.U32(MobSync.SyncedId(target)); }
+        Writer.U32(casterId); Writer.I32(effect.ID); Writer.I32(effectRank);
+        CoopManager.Session.SendWorld(Writer.Span);
         return true;
     }
 
@@ -149,7 +150,7 @@ internal static class BossPhases
         if (caster == null || !effects.ContainsKey(effectId)) return;
         _applyingForce = true;
         try { CombatManager.Instance.ExecuteEffect(caster, t, effects[effectId], effectRank, null, 0f); }
-        catch (Exception e) { Plugin.L.LogWarning("Forced movement: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Forced movement: " + e.Message); }
         finally { _applyingForce = false; }
     }
 
@@ -164,13 +165,13 @@ internal static class BossPhases
     private static void SendChannel(CombatEntity e, RPGAbility ability, RPGAbility.RPGAbilityRankData rank, float duration, bool start)
     {
         if (_applyingChannel || !Connected || !MobSync.TryGetOwnedNetId(e, out var netId)) return;
-        W.Reset(); W.U8(KindChannel); W.U32(netId); W.Bool(start);
+        Writer.Reset(); Writer.U8(KindChannel); Writer.U32(netId); Writer.Bool(start);
         if (start)
         {
             int rankIndex = ability?.ranks != null && rank != null ? ability.ranks.IndexOf(rank) : 0;
-            W.I32(ability?.ID ?? -1); W.I32(rankIndex); W.F32(duration);
+            Writer.I32(ability?.ID ?? -1); Writer.I32(rankIndex); Writer.F32(duration);
         }
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     public static void ReceiveChannel(byte from, ref NetReader r)
@@ -190,7 +191,7 @@ internal static class BossPhases
             Channeling[copy.Pointer] = (ab, Time.time, duration);
             CombatEvents.Instance.OnStartedChannelingAbility(copy, ab, rank, duration);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Channel: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Channel: " + e.Message); }
         finally { _applyingChannel = false; }
     }
 
@@ -211,7 +212,7 @@ internal static class BossPhases
                 var m = __instance.GetComponent<MobCombatEntity>();
                 if (m != null && MobSync.TryGetOwnedNetId(m, out var netId) && BossSync.IsHostileMob(m)) SendPhase(netId, __0);
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Boss cast", exception); }
         }
 
         /// <summary>A copy entering its owner's phase: no visuals of its own (the owner's come through FxSync).</summary>
@@ -250,7 +251,7 @@ internal static class BossPhases
                 }
                 if (MobSync.TryGetOwnedNetId(__0, out _) && BossSync.IsHostileMob(__0)) _ownedActions++;
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Boss actions", exception); }
             return true;
         }
 
@@ -258,7 +259,7 @@ internal static class BossPhases
         [HarmonyPatch(typeof(GameActionsManager), nameof(GameActionsManager.TriggerGameActions))]
         private static void ActionsEnd(CombatEntity __0)
         {
-            try { if (_ownedActions > 0 && __0 != null && MobSync.TryGetOwnedNetId(__0, out _) && BossSync.IsHostileMob(__0)) _ownedActions--; } catch { }
+            try { if (_ownedActions > 0 && __0 != null && MobSync.TryGetOwnedNetId(__0, out _) && BossSync.IsHostileMob(__0)) _ownedActions--; } catch (Exception exception) { Safe.Warn("Boss actions", exception); }
         }
 
         [HarmonyPostfix]
@@ -266,7 +267,7 @@ internal static class BossPhases
         private static void AddSpawned(bool __1, CombatEntity __result)
         {
             if (_ownedActions <= 0 || __1 || __result == null || MobSync.CreatingCopy) return;
-            try { MobSync.TrackLoose(__result); Plugin.L.LogInfo($"Boss add: {__result.name} shared"); } catch { }
+            try { MobSync.TrackLoose(__result); Plugin.ModLog.LogInfo($"Boss add: {__result.name} shared"); } catch (Exception exception) { Safe.Warn("Boss add", exception); }
         }
 
         // ---- forced movement ----
@@ -283,11 +284,11 @@ internal static class BossPhases
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CombatEvents), nameof(CombatEvents.OnStartedChannelingAbility))]
         private static void ChannelStarted(CombatEntity __0, RPGAbility __1, RPGAbility.RPGAbilityRankData __2, float __3)
-        { try { SendChannel(__0, __1, __2, __3, true); } catch { } }
+        { try { SendChannel(__0, __1, __2, __3, true); } catch (Exception exception) { Safe.Warn("Boss channel", exception); } }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CombatEvents), nameof(CombatEvents.OnStoppedChannelingAbility))]
-        private static void ChannelStopped(CombatEntity __0) { try { SendChannel(__0, null, null, 0f, false); } catch { } }
+        private static void ChannelStopped(CombatEntity __0) { try { SendChannel(__0, null, null, 0f, false); } catch (Exception exception) { Safe.Warn("Boss channel", exception); } }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CombatEntity), nameof(CombatEntity.TryGetCastBarState))]
@@ -314,7 +315,7 @@ internal static class BossPhases
                 if (__2 != null) foreach (var a in __2) list.Add((int)a);
                 SendHeroic(netId, __1, list);
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Boss heroic", exception); }
         }
 
         /// <summary>A copy's affix states come with its owner's states (StateSync), not again from here.</summary>

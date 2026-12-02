@@ -38,40 +38,42 @@ public sealed class CoopSession : IDisposable
     public SessionState State { get; private set; }
     public string Status { get; private set; } = "";
     public string Transport => _transport.Description;
-    public readonly Dictionary<byte, PlayerInfo> Players = new();
+    private readonly Dictionary<byte, PlayerInfo> _players = new();
+    /// <summary>Players in the session, by id. Read-only: the session owns membership.</summary>
+    public IReadOnlyDictionary<byte, PlayerInfo> Players => _players;
 
-    public event Action<PlayerInfo> PlayerJoined;
-    public event Action<PlayerInfo> PlayerLeft;
-    public event Action<PlayerInfo> PlayerInfoChanged;
-    public event Action<PlayerStateMsg> StateReceived;
-    public event Action<byte, string> ChatReceived;
+    public event Action<PlayerInfo>? PlayerJoined;
+    public event Action<PlayerInfo>? PlayerLeft;
+    public event Action<PlayerInfo>? PlayerInfoChanged;
+    public event Action<PlayerStateMsg>? StateReceived;
+    public event Action<byte, string>? ChatReceived;
     /// <summary>Opaque effect payload from another player (format owned by the game adapter).</summary>
-    public event Action<byte, byte[]> FxReceived;
-    public event Action<string> Closed;
-    public event Action<string> Log;
+    public event Action<byte, byte[]>? FxReceived;
+    public event Action<string>? Closed;
+    public event Action<string>? Log;
     /// <summary>Authoritative pause changed (decided by the host, applied by everyone).</summary>
-    public event Action<bool, PauseReason> PauseChanged;
+    public event Action<bool, PauseReason>? PauseChanged;
     /// <summary>Opaque world payload (mobs...) from the player who owns that object.</summary>
-    public event Action<byte, byte[]> WorldReceived;
+    public event Action<byte, byte[]>? WorldReceived;
     /// <summary>A world/fx payload this machine sent: fx?, its first byte (the sender's kind), its size. For traffic views.</summary>
-    public event Action<bool, byte, int> PayloadSent;
+    public event Action<bool, byte, int>? PayloadSent;
     /// <summary>Spawner key, new owner (<see cref="LeaseRegistry.NoOwner"/> = dormant), epoch.</summary>
-    public event Action<uint, byte, uint> LeaseChanged;
+    public event Action<uint, byte, uint>? LeaseChanged;
     /// <summary>Groups changed (someone joined, left, a new leader, bot counts).</summary>
-    public event Action GroupsChanged;
+    public event Action? GroupsChanged;
     /// <summary>The local player is invited by this player.</summary>
-    public event Action<byte> GroupInvited;
+    public event Action<byte>? GroupInvited;
     /// <summary>A message for the local player about their group (declined, full, removed...).</summary>
-    public event Action<string> GroupNotice;
+    public event Action<string>? GroupNotice;
     /// <summary>The group leader sent this bot companion (npc id) of the local player away.</summary>
-    public event Action<int> GroupBotDismissed;
+    public event Action<int>? GroupBotDismissed;
     /// <summary>Back in the group after a disconnect: where the character was (scene hash, position).</summary>
-    public event Action<int, float, float, float> ReturnRequested;
+    public event Action<int, float, float, float>? ReturnRequested;
     /// <summary>A group member's message for the group (sender id, content), see <see cref="GroupCast"/>.</summary>
-    public event Action<byte, byte[]> GroupMessage;
+    public event Action<byte, byte[]>? GroupMessage;
 
     /// <summary>Host: players kept out, by Steam account (0 = none) or install id; asked when someone says hello.</summary>
-    public Func<ulong, string, bool> IsBanned;
+    public Func<ulong, string, bool>? IsBanned;
 
     private CoopSession(ITransport transport, SessionConfig config, Func<double> clock, bool isHost)
     {
@@ -86,7 +88,7 @@ public sealed class CoopSession : IDisposable
         _leases = new SessionLeases(_outbox, clock, isHost, () => LocalId, () => State == SessionState.Connected,
             message => Log?.Invoke(message));
         _leases.Changed += (key, owner, epoch) => LeaseChanged?.Invoke(key, owner, epoch);
-        _groups = new SessionGroups(_outbox, _peers, _playerKeys, _returnPlaces, Players, clock, isHost,
+        _groups = new SessionGroups(_outbox, _peers, _playerKeys, _returnPlaces, _players, clock, isHost,
             () => LocalId, () => State == SessionState.Connected);
         ForwardGroupEvents();
         _transport.Connected += OnConnected;
@@ -120,15 +122,15 @@ public sealed class CoopSession : IDisposable
             Id = ProtocolInfo.HostId,
             Name = _config.PlayerName,
             SteamId = _config.SteamId,
-            Key = _playerKeys.Lasting(ProtocolInfo.HostId, _config.SteamId, _config.ClientId, Players.Values),
+            Key = _playerKeys.Lasting(ProtocolInfo.HostId, _config.SteamId, _config.ClientId, _players.Values),
         };
-        Players[host.Id] = host;
+        _players[host.Id] = host;
         string groupKey = _playerKeys.Assign(host.Id, _config.SteamId, _config.ClientId);
         _groups.PlayerOnline(host.Id, groupKey, _config.PlayerName);
     }
 
-    public PlayerInfo Local => Players.TryGetValue(LocalId, out var player) ? player : null;
-    public int PlayerCount => Players.Count;
+    public PlayerInfo? Local => _players.TryGetValue(LocalId, out var player) ? player : null;
+    public int PlayerCount => _players.Count;
     public int PingToHost => IsHost ? 0 : _transport.GetPing(ITransport.ServerConnection);
 
     public bool Paused => _pause.Paused;
@@ -136,8 +138,8 @@ public sealed class CoopSession : IDisposable
     public bool HostPauseRequested => _pause.HostRequested;
 
     public IReadOnlyList<GroupInfo> Groups => _groups.All;
-    public GroupInfo GroupOf(byte player) => _groups.GroupOf(player);
-    public GroupInfo MyGroup => GroupOf(LocalId);
+    public GroupInfo? GroupOf(byte player) => _groups.GroupOf(player);
+    public GroupInfo? MyGroup => GroupOf(LocalId);
     public bool InSameGroup(byte first, byte second) => _groups.AreInSameGroup(first, second);
 
     public void Tick()
@@ -277,7 +279,7 @@ public sealed class CoopSession : IDisposable
 
     private void RecomputePause()
     {
-        var reason = _pause.Decide(Players.Keys);
+        var reason = _pause.Decide(_players.Keys);
         ApplyPause(reason != PauseReason.None, reason);
     }
 
@@ -374,7 +376,7 @@ public sealed class CoopSession : IDisposable
 
     private void RemovePlayer(byte id, string reason)
     {
-        if (!Players.Remove(id, out var info)) return;
+        if (!_players.Remove(id, out var info)) return;
         _pause.Forget(id);
         _leases.PlayerLeft(id);
         _returnPlaces.SaveForReturn(id, _playerKeys.Of(info));
@@ -438,12 +440,12 @@ public sealed class CoopSession : IDisposable
     private void OnPlayerInfoFromPeer(MsgType type, int connection, byte sender, ref NetReader reader)
     {
         var info = PlayerInfo.Read(ref reader);
-        var existing = Players[sender];
+        var existing = _players[sender];
         info.Id = sender;
         info.Name = existing.Name;
         info.SteamId = existing.SteamId;
         info.Key = existing.Key;
-        Players[sender] = info;
+        _players[sender] = info;
         _groups.SetName(sender, info.CharacterName);
         info.Write(_outbox.Begin(MsgType.PlayerInfo));
         _outbox.ToEveryone(Delivery.Reliable, exceptConnection: connection);
@@ -528,7 +530,7 @@ public sealed class CoopSession : IDisposable
     private void HostAccept(int connection, HelloMsg hello)
     {
         _peers.StopAwaitingHello(connection);
-        string rejection = _joinPolicy.RejectionReason(hello, _peers.Has(connection), Players.Count);
+        string? rejection = _joinPolicy.RejectionReason(hello, _peers.Has(connection), _players.Count);
         if (rejection != null)
         {
             Reject(connection, hello, rejection);
@@ -561,9 +563,9 @@ public sealed class CoopSession : IDisposable
             Id = id,
             Name = string.IsNullOrWhiteSpace(hello.PlayerName) ? $"Player {id}" : hello.PlayerName,
             SteamId = hello.SteamId,
-            Key = _playerKeys.Lasting(id, hello.SteamId, hello.ClientId, Players.Values),
+            Key = _playerKeys.Lasting(id, hello.SteamId, hello.ClientId, _players.Values),
         };
-        Players[id] = info;
+        _players[id] = info;
         _peers.Admit(connection, id);
         return info;
     }
@@ -571,7 +573,7 @@ public sealed class CoopSession : IDisposable
     private byte FirstFreePlayerId()
     {
         byte id = 1;
-        while (Players.ContainsKey(id)) id++;
+        while (_players.ContainsKey(id)) id++;
         return id;
     }
 
@@ -579,8 +581,8 @@ public sealed class CoopSession : IDisposable
     {
         var writer = _outbox.Begin(MsgType.Welcome);
         writer.U8(assignedId);
-        writer.U8((byte)Players.Count);
-        foreach (var player in Players.Values) player.Write(writer);
+        writer.U8((byte)_players.Count);
+        foreach (var player in _players.Values) player.Write(writer);
         _outbox.To(connection, Delivery.Reliable);
     }
 
@@ -625,16 +627,16 @@ public sealed class CoopSession : IDisposable
     {
         LocalId = reader.U8();
         int count = reader.U8();
-        Players.Clear();
+        _players.Clear();
         for (int i = 0; i < count; i++)
         {
             var player = PlayerInfo.Read(ref reader);
-            Players[player.Id] = player;
+            _players[player.Id] = player;
         }
         State = SessionState.Connected;
         Status = "Connected via " + _transport.Description;
-        Log?.Invoke($"Joined as #{LocalId}, {Players.Count} players");
-        foreach (var player in Players.Values.Where(p => p.Id != LocalId)) PlayerJoined?.Invoke(player);
+        Log?.Invoke($"Joined as #{LocalId}, {_players.Count} players");
+        foreach (var player in _players.Values.Where(p => p.Id != LocalId)) PlayerJoined?.Invoke(player);
         ReportStateKnownBeforeWelcome();
     }
 
@@ -649,7 +651,7 @@ public sealed class CoopSession : IDisposable
     {
         byte sender = reader.U8();
         var payload = reader.Blob();
-        bool isKnownRemotePlayer = sender != LocalId && Players.ContainsKey(sender);
+        bool isKnownRemotePlayer = sender != LocalId && _players.ContainsKey(sender);
         if (isKnownRemotePlayer) RaisePayloadReceived(type, sender, payload);
     }
 
@@ -672,21 +674,21 @@ public sealed class CoopSession : IDisposable
     private void OnPlayerJoined(MsgType type, ref NetReader reader)
     {
         var player = PlayerInfo.Read(ref reader);
-        Players[player.Id] = player;
+        _players[player.Id] = player;
         PlayerJoined?.Invoke(player);
     }
 
     private void OnPlayerLeft(MsgType type, ref NetReader reader)
     {
         byte id = reader.U8();
-        if (Players.Remove(id, out var player)) PlayerLeft?.Invoke(player);
+        if (_players.Remove(id, out var player)) PlayerLeft?.Invoke(player);
     }
 
     private void OnPlayerInfo(MsgType type, ref NetReader reader)
     {
         var player = PlayerInfo.Read(ref reader);
         if (player.Id == LocalId) return;
-        Players[player.Id] = player;
+        _players[player.Id] = player;
         PlayerInfoChanged?.Invoke(player);
     }
 
@@ -694,7 +696,7 @@ public sealed class CoopSession : IDisposable
     private void OnPlayerState(MsgType type, ref NetReader reader)
     {
         var state = PlayerStateMsg.Read(ref reader);
-        if (state.Id != LocalId && Players.ContainsKey(state.Id)) StateReceived?.Invoke(state);
+        if (state.Id != LocalId && _players.ContainsKey(state.Id)) StateReceived?.Invoke(state);
     }
 
     private void OnChat(MsgType type, ref NetReader reader)

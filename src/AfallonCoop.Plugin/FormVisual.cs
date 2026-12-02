@@ -95,7 +95,7 @@ internal static class FormVisual
         }
         catch (Exception e)
         {
-            Plugin.L.LogWarning("Form visual: " + e.Message);
+            Plugin.ModLog.LogWarning("Form visual: " + e.Message);
             On[root.Pointer] = s;
             Clear(root);
         }

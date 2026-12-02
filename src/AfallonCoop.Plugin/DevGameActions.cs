@@ -101,17 +101,17 @@ internal static class DevGameActions
             try
             {
                 if (__1 == null) return;
-                foreach (var a in __1) Plugin.L.LogInfo($"[game action] on '{(__0 != null ? __0.name : "-")}': {Describe(a)}");
+                foreach (var a in __1) Plugin.ModLog.LogInfo($"[game action] on '{(__0 != null ? __0.name : "-")}': {Describe(a)}");
             }
-            catch { }
+            catch { /* dev logging */ }
         }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CombatManager), nameof(CombatManager.GenerateNPCEntity))]
         private static void TraceSpawn(RPGNpc __0, bool __1, bool __2, CombatEntity __3, CombatEntity __result)
         {
-            try { if (__0 != null && (__1 || __0.isQuestGiver || (int)__0.npcType == 10)) Plugin.L.LogInfo($"[spawn] '{__0.entryName}' type {__0.npcType} pet={__1} persistent={__2} owner='{(__3 != null ? __3.name : "-")}' -> {(__result != null ? __result.name : "null")}"); }
-            catch { }
+            try { if (__0 != null && (__1 || __0.isQuestGiver || (int)__0.npcType == 10)) Plugin.ModLog.LogInfo($"[spawn] '{__0.entryName}' type {__0.npcType} pet={__1} persistent={__2} owner='{(__3 != null ? __3.name : "-")}' -> {(__result != null ? __result.name : "null")}"); }
+            catch { /* dev logging */ }
         }
     }
 }

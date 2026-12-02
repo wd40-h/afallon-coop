@@ -27,10 +27,10 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Corruption
 {
-    public const byte Kind = 23;
+    public const byte Kind = (byte)WorldKind.Corruption;
     private const byte OpStart = 1, OpState = 2, OpAsk = 3, OpInfested = 4, OpPulse = 5;
     private const float AskAfter = 3f; // in the world that long in a new place: the group's state has come by then
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static string _place = "";
     private static float _askAt = -1f;
     private static int _levelBefore;
@@ -60,7 +60,7 @@ internal static class Corruption
     private static List<int> Affixes(DungeonCorruptionManager m)
     {
         var list = new List<int>();
-        try { if (m.activeAffixes != null) foreach (var a in m.activeAffixes) list.Add((int)a); } catch { }
+        try { if (m.activeAffixes != null) foreach (var a in m.activeAffixes) list.Add((int)a); } catch { /* no affixes */ }
         return list;
     }
 
@@ -73,7 +73,7 @@ internal static class Corruption
 
     private static CorruptionAltar Altar()
     {
-        try { var a = CorruptionAltar.ActiveAltar; if (a != null) return a; } catch { }
+        try { var a = CorruptionAltar.ActiveAltar; if (a != null) return a; } catch { /* no altar */ }
         try { return UnityEngine.Object.FindObjectOfType<CorruptionAltar>(); } catch { return null; }
     }
 
@@ -96,10 +96,10 @@ internal static class Corruption
         var m = Manager;
         if (m == null || m.CurrentCorruptionLevel <= _levelBefore || Others().Count == 0) return;
         var affixes = Affixes(m);
-        W.Reset(); W.U8(Kind); W.U8(OpStart); W.I32(m.CurrentCorruptionLevel); W.U8((byte)affixes.Count);
-        foreach (var a in affixes) W.I32(a);
-        CoopManager.Session.SendWorld(W.Span);
-        Plugin.L.LogInfo($"Corruption: started at level {m.CurrentCorruptionLevel} [{string.Join(",", affixes)}], told the group");
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpStart); Writer.I32(m.CurrentCorruptionLevel); Writer.U8((byte)affixes.Count);
+        foreach (var a in affixes) Writer.I32(a);
+        CoopManager.Session.SendWorld(Writer.Span);
+        Plugin.ModLog.LogInfo($"Corruption: started at level {m.CurrentCorruptionLevel} [{string.Join(",", affixes)}], told the group");
     }
 
     private static void OnStart(byte from, ref NetReader r)
@@ -113,7 +113,7 @@ internal static class Corruption
         if (m == null || m.CurrentCorruptionLevel > 0) return;
         Apply(m, level, affixes);
         var altar = Altar();
-        try { if (altar != null && !altar.isConsumed) altar.StartActivationCountdown(); } catch (Exception e) { Plugin.L.LogWarning("Corruption countdown: " + e.Message); }
+        try { if (altar != null && !altar.isConsumed) altar.StartActivationCountdown(); } catch (Exception e) { Plugin.ModLog.LogWarning("Corruption countdown: " + e.Message); }
         Hud.Notify($"{Groups.Name(from)} activated the altar: corruption level {level}");
     }
 
@@ -123,9 +123,9 @@ internal static class Corruption
         {
             if (affixes.Count > 0) m.AddActiveAffixes(ToIl2Cpp(affixes));
             m.IncreaseCorruption(level - m.CurrentCorruptionLevel);
-            Plugin.L.LogInfo($"Corruption: level {m.CurrentCorruptionLevel} [{string.Join(",", Affixes(m))}]");
+            Plugin.ModLog.LogInfo($"Corruption: level {m.CurrentCorruptionLevel} [{string.Join(",", Affixes(m))}]");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Corruption apply: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Corruption apply: " + e.Message); }
     }
 
     // ---------------- the run's state, for whoever comes in later ----------------
@@ -139,8 +139,8 @@ internal static class Corruption
         _askAt = -1f;
         var m = Manager;
         if (m == null || m.CurrentCorruptionLevel > 0 || Others().Count == 0) return;
-        W.Reset(); W.U8(Kind); W.U8(OpAsk);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAsk);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     /// <summary>Someone came in: the run as it is here, if it has started.</summary>
@@ -153,14 +153,14 @@ internal static class Corruption
         if (!t.IsTimerRunning && !t.IsCompleted && !t.IsFailed) return; // still counting down at the altar
         var affixes = Affixes(m);
         var killed = new List<int>();
-        try { if (t.bossKillStatus != null) foreach (var kv in t.bossKillStatus) if (kv.Value) killed.Add(kv.Key); } catch { }
-        W.Reset(); W.U8(Kind); W.U8(OpState); W.I32(m.CurrentCorruptionLevel); W.U8((byte)affixes.Count);
-        foreach (var a in affixes) W.I32(a);
-        W.U8((byte)((t.IsTimerRunning ? 1 : 0) | (t.IsCompleted ? 2 : 0) | (t.IsFailed ? 4 : 0)));
-        W.F32(t.TimeRemaining);
-        W.U8((byte)killed.Count);
-        foreach (var k in killed) W.I32(k);
-        CoopManager.Session.SendWorld(W.Span);
+        try { if (t.bossKillStatus != null) foreach (var kv in t.bossKillStatus) if (kv.Value) killed.Add(kv.Key); } catch { /* no boss list */ }
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpState); Writer.I32(m.CurrentCorruptionLevel); Writer.U8((byte)affixes.Count);
+        foreach (var a in affixes) Writer.I32(a);
+        Writer.U8((byte)((t.IsTimerRunning ? 1 : 0) | (t.IsCompleted ? 2 : 0) | (t.IsFailed ? 4 : 0)));
+        Writer.F32(t.TimeRemaining);
+        Writer.U8((byte)killed.Count);
+        foreach (var k in killed) Writer.I32(k);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnState(byte from, ref NetReader r)
@@ -183,8 +183,8 @@ internal static class Corruption
         // arrived after the start: the run as it is, the altar spent
         Apply(m, level, affixes);
         var altar = Altar();
-        try { if (altar != null && !altar.isConsumed) altar.OnCountdownFinished(); } catch (Exception e) { Plugin.L.LogWarning("Corruption altar: " + e.Message); }
-        if (!t.IsTimerRunning && running) try { t.StartDungeonTimer(); } catch { }
+        try { if (altar != null && !altar.isConsumed) altar.OnCountdownFinished(); } catch (Exception e) { Plugin.ModLog.LogWarning("Corruption altar: " + e.Message); }
+        if (!t.IsTimerRunning && running) try { t.StartDungeonTimer(); } catch (Exception exception) { Safe.Warn("Corruption timer", exception); }
         t.TimeRemaining = left;
         if (!running)
         {
@@ -193,7 +193,7 @@ internal static class Corruption
             t.IsCompleted = (flags & 2) != 0;
             t.IsFailed = (flags & 4) != 0;
         }
-        try { t.OnTimerUpdated?.Invoke(); } catch { }
+        try { t.OnTimerUpdated?.Invoke(); } catch { /* the timer UI redraws on its own */ }
         Hud.Notify(running ? $"Corrupted run in progress: level {level}" : $"This corrupted run (level {level}) is over");
         // bosses killed before I came (their copies never died here)
         try
@@ -204,7 +204,7 @@ internal static class Corruption
             foreach (var id in killed) if (status.ContainsKey(id) && !status[id]) { status[id] = true; any = true; }
             if (any) t.OnBossKilled?.Invoke();
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Corruption bosses", exception); }
     }
 
     // ---------------- Infested: the mob machine's roll and pulses ----------------
@@ -250,8 +250,8 @@ internal static class Corruption
             bool inf = st.Infested;
             if (SentInfested.TryGetValue(id, out var was) && was == inf && !(resend && inf)) continue;
             SentInfested[id] = inf;
-            W.Reset(); W.U8(Kind); W.U8(OpInfested); W.U32(id); W.Bool(inf);
-            CoopManager.Session.SendWorld(W.Span);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpInfested); Writer.U32(id); Writer.Bool(inf);
+            CoopManager.Session.SendWorld(Writer.Span);
         }
     }
 
@@ -269,7 +269,7 @@ internal static class Corruption
             st.Infested = inf;
             st.RefreshGlow();
         }
-        catch (Exception e) { Plugin.L.LogWarning("Infested copy: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Infested copy: " + e.Message); }
     }
 
     private static void OnPulse(ref NetReader r)
@@ -280,7 +280,7 @@ internal static class Corruption
         if (copy == null || driver == null) return;
         _pulsing = true;
         try { driver.HandleInfestedPulse(copy); }
-        catch (Exception e) { Plugin.L.LogWarning("Infested pulse: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Infested pulse: " + e.Message); }
         finally { _pulsing = false; }
     }
 
@@ -334,7 +334,7 @@ internal static class Corruption
             else if (npcId == s.AfflictedSpiritNpcID) CorruptionAffixDriver.__c.__9._HandleAfflicted_b__31_0(m);
             else if (npcId == s.IncorporealSpiritNpcID) CorruptionAffixDriver.__c.__9._HandleIncorporeal_b__32_0(m);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Affix copy: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Affix copy: " + e.Message); }
     }
 
     /// <summary>As the altar's confirm with a token of this level and these affixes (dev).</summary>
@@ -387,19 +387,19 @@ internal static class Corruption
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CorruptionAltarPanel), nameof(CorruptionAltarPanel.ClickConfirm))]
-        private static void BeforeConfirm() { try { _levelBefore = Manager?.CurrentCorruptionLevel ?? 0; } catch { } }
+        private static void BeforeConfirm() { try { _levelBefore = Manager?.CurrentCorruptionLevel ?? 0; } catch { /* the manager is gone */ } }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CorruptionAltarPanel), nameof(CorruptionAltarPanel.ClickConfirm))]
-        private static void AfterConfirm() { try { Started(); } catch (Exception e) { Plugin.L.LogWarning("Corruption start: " + e.Message); } }
+        private static void AfterConfirm() { try { Started(); } catch (Exception e) { Plugin.ModLog.LogWarning("Corruption start: " + e.Message); } }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CorruptionAffixDriver), nameof(CorruptionAffixDriver.SlowTick))]
-        private static void SlowTickStart() { if (CoopManager.Connected) try { BeforeSlowTick(); } catch { } }
+        private static void SlowTickStart() { if (CoopManager.Connected) try { BeforeSlowTick(); } catch (Exception exception) { Safe.Warn("Corruption slow tick", exception); } }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CorruptionAffixDriver), nameof(CorruptionAffixDriver.SlowTick))]
-        private static void SlowTickEnd() { if (CoopManager.Connected) try { AfterSlowTick(); } catch { } }
+        private static void SlowTickEnd() { if (CoopManager.Connected) try { AfterSlowTick(); } catch (Exception exception) { Safe.Warn("Corruption slow tick", exception); } }
 
         /// <summary>A mob of mine pulses: its copies pulse with it.</summary>
         [HarmonyPostfix]
@@ -407,15 +407,15 @@ internal static class Corruption
         private static void Pulsed(CombatEntity __0)
         {
             if (_pulsing || !CoopManager.Connected || !MobSync.TryGetOwnedNetId(__0, out var id)) return;
-            W.Reset(); W.U8(Kind); W.U8(OpPulse); W.U32(id);
-            try { CoopManager.Session.SendWorld(W.Span); } catch { }
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpPulse); Writer.U32(id);
+            try { CoopManager.Session.SendWorld(Writer.Span); } catch (Exception exception) { Safe.Warn("Corruption pulse", exception); }
         }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CorruptionAffixDriver), nameof(CorruptionAffixDriver.SpawnAffixNpc))]
         private static bool SpawnAffixNpc(Vector3 __1)
         {
-            try { if (!SpawnsHere(__1)) return false; } catch { }
+            try { if (!SpawnsHere(__1)) return false; } catch (Exception exception) { Safe.Warn("Affix spawn", exception); }
             _spawningAffixNpc = true;
             return true;
         }
@@ -429,7 +429,7 @@ internal static class Corruption
         [HarmonyPatch(typeof(CombatManager), nameof(CombatManager.GenerateNPCEntity))]
         private static void Generated(CombatEntity __result)
         {
-            if (_spawningAffixNpc && __result != null) try { MobSync.TrackLoose(__result); } catch { }
+            if (_spawningAffixNpc && __result != null) try { MobSync.TrackLoose(__result); } catch (Exception exception) { Safe.Warn("Affix spawn", exception); }
         }
     }
 }

@@ -20,7 +20,7 @@ internal static class Translucency
     private static Shader _shader;
     private static bool _shaderLooked;
 
-    private sealed class Saved { public Renderer R; public Material[] Mats; public Material[] Ghosts; }
+    private sealed class Saved { public Renderer Renderer; public Material[] Mats; public Material[] Ghosts; }
 
     /// <summary>Per puppet root: original materials of every renderer while translucent.</summary>
     private static readonly Dictionary<IntPtr, List<Saved>> Active = new();
@@ -32,7 +32,7 @@ internal static class Translucency
         if (_shaderLooked) return _shader;
         _shaderLooked = true;
         _shader = Shader.Find("Standard");
-        if (_shader == null) Plugin.L.LogWarning("Standard shader not available; stealth translucency disabled");
+        if (_shader == null) Plugin.ModLog.LogWarning("Standard shader not available; stealth translucency disabled");
         return _shader;
     }
 
@@ -81,7 +81,7 @@ internal static class Translucency
                 var ghosts = new Material[mats.Length];
                 for (int i = 0; i < mats.Length; i++) ghosts[i] = Ghost(mats[i], opacity, Math.Min(queue, 3999));
                 queue++;
-                saved.Add(new Saved { R = r, Mats = mats, Ghosts = ghosts });
+                saved.Add(new Saved { Renderer = r, Mats = mats, Ghosts = ghosts });
                 r.sharedMaterials = ghosts;
             }
             Active[root.Pointer] = saved;
@@ -93,7 +93,7 @@ internal static class Translucency
     {
         foreach (var s in saved)
         {
-            if (s.R != null) s.R.sharedMaterials = s.Mats;
+            if (s.Renderer != null) s.Renderer.sharedMaterials = s.Mats;
             foreach (var g in s.Ghosts) if (g != null) Object.Destroy(g);
         }
         Active.Remove(key);

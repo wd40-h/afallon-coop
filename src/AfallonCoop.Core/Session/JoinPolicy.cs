@@ -15,7 +15,7 @@ internal sealed class JoinPolicy
     }
 
     /// <summary>The first rule the hello breaks, or null when the player may join. The order is part of the behaviour.</summary>
-    public string RejectionReason(HelloMsg hello, bool alreadyConnected, int playerCount)
+    public string? RejectionReason(HelloMsg hello, bool alreadyConnected, int playerCount)
     {
         if (hello.Protocol != ProtocolInfo.Version)
             return $"Mod protocol mismatch (host {ProtocolInfo.Version}, you {hello.Protocol}). Update the mod.";

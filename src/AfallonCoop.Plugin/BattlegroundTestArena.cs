@@ -78,7 +78,7 @@ internal static class BattlegroundTestArena
         arena.Objectives = objs;
         arena.PlayBounds = new Bounds(c, new Vector3(400f, 200f, 400f));
         arena.StartingGates = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<GameObject>(0);
-        Plugin.L.LogInfo($"Test arena built around {c}: blue {arena.BlueSpawn.position}, red {arena.RedSpawn.position}");
+        Plugin.ModLog.LogInfo($"Test arena built around {c}: blue {arena.BlueSpawn.position}, red {arena.RedSpawn.position}");
     }
 
     public static void Install(Harmony h) => h.PatchAll(typeof(Patches));
@@ -99,7 +99,7 @@ internal static class BattlegroundTestArena
                 if (Object.FindObjectOfType<BattlegroundScene>() != null) return;
                 Build(__instance.Definition);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Test arena: " + e); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Test arena: " + e); }
         }
     }
 }

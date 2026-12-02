@@ -35,7 +35,7 @@ internal sealed class SessionLeases
         _registry.OwnerChanged += OnOwnerChanged;
     }
 
-    public event Action<uint, byte, uint> Changed;
+    public event Action<uint, byte, uint>? Changed;
 
     public int Count => _view.Count;
 

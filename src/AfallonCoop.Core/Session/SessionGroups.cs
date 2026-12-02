@@ -42,16 +42,16 @@ internal sealed class SessionGroups
         ListenToRegistry();
     }
 
-    public event Action Changed;
-    public event Action<byte> Invited;
-    public event Action<string> Notice;
-    public event Action<int> BotDismissed;
-    public event Action<int, float, float, float> ReturnRequested;
-    public event Action<byte, byte[]> Message;
+    public event Action? Changed;
+    public event Action<byte>? Invited;
+    public event Action<string>? Notice;
+    public event Action<int>? BotDismissed;
+    public event Action<int, float, float, float>? ReturnRequested;
+    public event Action<byte, byte[]>? Message;
 
     public IReadOnlyList<GroupInfo> All => _directory.All;
 
-    public GroupInfo GroupOf(byte player) => _directory.GroupOf(player);
+    public GroupInfo? GroupOf(byte player) => _directory.GroupOf(player);
 
     public bool AreInSameGroup(byte first, byte second) => _directory.AreInSameGroup(first, second);
 

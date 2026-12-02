@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using AfallonCoop.Protocol;
 using BLINK.RPGBuilder.Challenges;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -15,10 +16,10 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Challenges
 {
-    public const byte Kind = 36;
+    public const byte Kind = (byte)WorldKind.Challenges;
     private const byte OpAsk = 1, OpClock = 2;
     private const float AskAfter = 2f, Slack = 1f, Step = 0.5f;
-    private static readonly AfallonCoop.Protocol.NetWriter W = new();
+    private static readonly AfallonCoop.Protocol.NetWriter Writer = new();
 
     private static string _place = "";
     private static float _since = -1f; // when this challenge's clock started here (moved back by the skips)
@@ -62,15 +63,15 @@ internal static class Challenges
     {
         _askAt = -1f;
         if (!CoopManager.Connected || !AnyoneHere()) return;
-        W.Reset(); W.U8(Kind); W.U8(OpAsk);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAsk);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnAsk(byte from)
     {
         if (!FromHere(from) || Elapsed < 0f) return;
-        W.Reset(); W.U8(Kind); W.U8(OpClock); W.U8(from); W.F32(Elapsed);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpClock); Writer.U8(from); Writer.F32(Elapsed);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnClock(byte from, byte to, float theirs)
@@ -79,7 +80,7 @@ internal static class Challenges
         float behind = theirs - Elapsed;
         if (behind <= Slack) return;
         Skip(behind);
-        Plugin.L.LogInfo($"Challenge: clock moved {behind:0.0}s forward to {Groups.Name(from)}'s");
+        Plugin.ModLog.LogInfo($"Challenge: clock moved {behind:0.0}s forward to {Groups.Name(from)}'s");
     }
 
     /// <summary>The scene's own clocks moved forward: its timers and its animators (as if that time had passed here).</summary>
@@ -212,7 +213,7 @@ internal static class Challenges
             var c = an.runtimeAnimatorController;
             sb.Append($"animator '{Path(an.transform)}' enabled={an.enabled} ctrl='{c?.name}'");
             if (c != null) foreach (var clip in c.animationClips) if (clip != null) sb.Append($" clip '{clip.name}' {clip.length:0.#}s events={clip.events.Length}");
-            try { var st = an.GetCurrentAnimatorStateInfo(0); sb.Append($" t={st.normalizedTime:0.00}"); } catch { }
+            try { var st = an.GetCurrentAnimatorStateInfo(0); sb.Append($" t={st.normalizedTime:0.00}"); } catch { /* animator state is diagnostic */ }
             sb.Append('\n');
         }
         foreach (var ra in Resources.FindObjectsOfTypeAll<RandomActivator>())

@@ -62,7 +62,7 @@ internal static class PlayerShells
             // itself: nothing is killed, nothing rewarded).
             ApplyPlayerStats(id, shell);
             bool dead = Puppets.IsDead(id);
-            if (shell.Dead != dead) { shell.Dead = dead; Plugin.L.LogInfo($"Player shell #{id}: {(dead ? "dead" : "alive")}"); }
+            if (shell.Dead != dead) { shell.Dead = dead; Plugin.ModLog.LogInfo($"Player shell #{id}: {(dead ? "dead" : "alive")}"); }
         }
         Gone.Clear();
         foreach (var id in ByPlayer.Keys) if (!seen.Contains(id)) Gone.Add(id);
@@ -86,7 +86,7 @@ internal static class PlayerShells
         CombatEntity e;
         _spawning = true;
         try { e = CombatManager.Instance.GenerateNPCEntity(npc, false, false, null, pos, rot, null); }
-        catch (Exception ex) { Plugin.L.LogWarning("Player shell: " + ex.Message); e = null; }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Player shell: " + ex.Message); e = null; }
         finally { _spawning = false; }
         var m = e?.TryCast<MobCombatEntity>();
         if (m == null) return null;
@@ -103,7 +103,7 @@ internal static class PlayerShells
 
         ByPlayer[id] = m;
         PlayerOf[m.Pointer] = id;
-        Plugin.L.LogInfo($"Player shell for #{id} '{name}' ready");
+        Plugin.ModLog.LogInfo($"Player shell for #{id} '{name}' ready");
         return m;
     }
 
@@ -124,7 +124,7 @@ internal static class PlayerShells
         if (!PredictedAt.TryGetValue(id, out var t)) return false;
         float now = Time.unscaledTime;
         int ping = 0;
-        try { ping = CoopManager.Session?.PingToHost ?? 0; } catch { }
+        try { ping = CoopManager.Session?.PingToHost ?? 0; } catch { /* no ping yet */ }
         float roundTrip = Mathf.Clamp(0.15f + ping * 2f / 1000f, 0.15f, 0.8f); // through the host: up to two legs each way
         if (now - t > 1f || Puppets.VitalsHeardAt(id) >= t + roundTrip) { PredictedAt.Remove(id); return false; }
         return true;
@@ -173,10 +173,10 @@ internal static class PlayerShells
                             if (stats.ContainsKey(v.Stat)) CombatEvents.Instance?.OnStatValueChanged(shell, stats[v.Stat], v.Current, v.Max);
                         }
                     }
-                    catch { } // the shell's template lacks this stat
+                    catch { /* the shell's template lacks this stat */ }
                 }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Player shell stats: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Player shell stats: " + e.Message); }
     }
 
     /// <summary>One fixed adventurer template (lowest ID): the body is hidden, so race and gender do not matter.</summary>
@@ -185,7 +185,7 @@ internal static class PlayerShells
         RPGNpc best = null;
         foreach (var kv in GameDatabase.Instance.GetNPCs())
             if (kv.Value != null && (int)kv.Value.npcType == 9 && (best == null || kv.Key < best.ID)) best = kv.Value;
-        if (best == null) Plugin.L.LogWarning("Player shells: no adventurer template in the database");
+        if (best == null) Plugin.ModLog.LogWarning("Player shells: no adventurer template in the database");
         return best;
     }
 
@@ -236,7 +236,7 @@ internal static class PlayerShells
                 if (__1 == null || !PlayerOf.TryGetValue(__1.Pointer, out var id) || __instance.titleText == null) return;
                 __instance.titleText.text = Groups.Name(id);
             }
-            catch { }
+            catch { /* the title redraws on its own */ }
         }
 
         /// <summary>
@@ -254,7 +254,7 @@ internal static class PlayerShells
                 if (owner == null || !PlayerOf.TryGetValue(owner.Pointer, out var id)) return;
                 if (Puppets.TryGetVisual(id, out var go, out var anim)) __0 = anim != null ? anim.gameObject : go;
             }
-            catch { }
+            catch { /* the portrait falls back to the shell */ }
         }
 
         /// <summary>The puppet carries the player's name; the shell's would be its template's (a bot's).</summary>
@@ -274,7 +274,7 @@ internal static class PlayerShells
         private static void GroupScanAfter(BLINK.RPGBuilder.AI.AIStateRoaming __instance, int __state)
         {
             try { if (NotAnAdventurer(__instance.groupMeetTarget)) { __instance.groupMeetTarget = null; __instance.currentAdventurerState = (BLINK.RPGBuilder.AI.AIStateRoaming.AdventurerState)__state; } }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Adventurer group scan", exception); }
         }
 
         [HarmonyPrefix]
@@ -286,7 +286,7 @@ internal static class PlayerShells
         private static void TradeScanAfter(BLINK.RPGBuilder.AI.AIStateRoaming __instance, int __state)
         {
             try { if (NotAnAdventurer(__instance.tradeRequestTargetAdventurer)) { __instance.tradeRequestTargetAdventurer = null; __instance.currentAdventurerState = (BLINK.RPGBuilder.AI.AIStateRoaming.AdventurerState)__state; } }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Adventurer trade scan", exception); }
         }
 
         [HarmonyPrefix]
@@ -298,7 +298,7 @@ internal static class PlayerShells
         private static void NpcScanAfter(BLINK.RPGBuilder.AI.AIStateRoaming __instance, int __state)
         {
             try { if (NotAnAdventurer(__instance.targetNPC)) { __instance.targetNPC = null; __instance.currentAdventurerState = (BLINK.RPGBuilder.AI.AIStateRoaming.AdventurerState)__state; } }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Adventurer NPC scan", exception); }
         }
 
         private static bool NotAnAdventurer(CombatEntity e) => e != null && (PlayerOf.ContainsKey(e.Pointer) || MobSync.IsCopy(e));
@@ -313,7 +313,7 @@ internal static class PlayerShells
                 var t = GameInfo.Player?.GetTarget();
                 if (t != null && PlayerOf.TryGetValue(t.Pointer, out var id) && __instance.targetNameText != null) __instance.targetNameText.text = Groups.Name(id);
             }
-            catch { }
+            catch { /* the name redraws on its own */ }
         }
 
         [HarmonyPostfix]
@@ -324,7 +324,7 @@ internal static class PlayerShells
             {
                 if (__0 != null && PlayerOf.TryGetValue(__0.Pointer, out var id) && __instance.targetOfTargetNameText != null) __instance.targetOfTargetNameText.text = Groups.Name(id);
             }
-            catch { }
+            catch { /* the name redraws on its own */ }
         }
 
         /// <summary>"Invite to group" on a shell would recruit its bot template as a companion: it invites the player.</summary>
@@ -335,7 +335,7 @@ internal static class PlayerShells
             var e = __instance.entity;
             if (e == null || !PlayerOf.TryGetValue(e.Pointer, out var player)) return true;
             CoopManager.Session?.GroupInvite(player); // a player: a co-op group invite instead
-            try { __instance.Hide(); } catch { }
+            try { __instance.Hide(); } catch { /* the panel may already be closed */ }
             return false;
         }
 

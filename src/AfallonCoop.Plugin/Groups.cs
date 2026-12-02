@@ -33,8 +33,8 @@ internal static class Groups
         };
         s.GroupNotice += Hud.Notify;
         s.GroupBotDismissed += DismissBot;
-        s.GroupsChanged += () => { Plugin.L.LogInfo("Groups: " + Describe()); GroupFrames.RefreshAll(); };
-        s.ReturnRequested += (scene, x, y, z) => { _returnTo = (scene, new Vector3(x, y, z)); Plugin.L.LogInfo($"Group: return to {x:0},{y:0},{z:0} when in that scene"); };
+        s.GroupsChanged += () => { Plugin.ModLog.LogInfo("Groups: " + Describe()); GroupFrames.RefreshAll(); };
+        s.ReturnRequested += (scene, x, y, z) => { _returnTo = (scene, new Vector3(x, y, z)); Plugin.ModLog.LogInfo($"Group: return to {x:0},{y:0},{z:0} when in that scene"); };
     }
 
     public static string Name(byte player)
@@ -55,15 +55,15 @@ internal static class Groups
             if (popup != null)
             {
                 // Kept alive here: the game holds only the IL2CPP side of these delegates until the click.
-                _yes = () => { Plugin.L.LogInfo("Group popup: yes"); yes(); };
-                _no = () => { Plugin.L.LogInfo("Group popup: no"); no(); };
+                _yes = () => { Plugin.ModLog.LogInfo("Group popup: yes"); yes(); };
+                _no = () => { Plugin.ModLog.LogInfo("Group popup: no"); no(); };
                 _yesIl = DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(_yes);
                 _noIl = DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(_no);
                 popup.ShowGeneric(text, _yesIl, _noIl);
                 return;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group popup: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group popup: " + e.Message); }
         Hud.Notify(text + " (no popup available: declined)");
         no();
     }
@@ -102,7 +102,7 @@ internal static class Groups
         int n = 0;
         foreach (var p in pets)
         {
-            try { var npc = p?.GetNPCData(); if (npc != null && (int)npc.npcType == 9 && !p.IsDead()) n++; } catch { }
+            try { var npc = p?.GetNPCData(); if (npc != null && (int)npc.npcType == 9 && !p.IsDead()) n++; } catch { /* no pet data */ }
         }
         return n;
     }
@@ -155,7 +155,7 @@ internal static class Groups
         if (PlayerShells.TryGetPlayer(e, out player)) return true;
         if (MobSync.TryGetPetOwner(e, out player))
         {
-            try { bot = (int)e.GetNPCData().npcType == 9; } catch { }
+            try { bot = (int)e.GetNPCData().npcType == 9; } catch { /* no NPC data */ }
             return bot;
         }
         return false;
@@ -219,16 +219,16 @@ internal static class Groups
         {
             if (mob.Dead || (mob.transform.position - at).sqrMagnitude > AssistRange * AssistRange) continue;
             CombatEntity t = null;
-            try { t = mob.GetTarget(); } catch { }
+            try { t = mob.GetTarget(); } catch { /* no target */ }
             if (t == null || t.Dead) continue;
             bool mine = false;
-            try { var owner = t.GetOwnerEntity(); mine = owner != null && owner.Pointer == me.Pointer; } catch { } // one of this player's own bots
+            try { var owner = t.GetOwnerEntity(); mine = owner != null && owner.Pointer == me.Pointer; } catch { /* no owner */ } // one of this player's own bots
             if (!mine)
             {
                 if (!Resolve(t, out var player, out _) && !MobSync.TryGetPetOwner(t, out player)) continue;
                 if (player == s.LocalId || !s.InSameGroup(player, s.LocalId)) continue;
             }
-            try { CombatManager.Instance.CheckIfPetsShouldAttack(me, mob); } catch { }
+            try { CombatManager.Instance.CheckIfPetsShouldAttack(me, mob); } catch (Exception exception) { Safe.Warn("Group pet assist", exception); }
         }
     }
 
@@ -252,7 +252,7 @@ internal static class Groups
         var e = ai.ThisCombatEntity;
         if (e == null || !e.InCombat) return false;
         CombatEntity t = null;
-        try { t = e.GetTarget(); } catch { }
+        try { t = e.GetTarget(); } catch { /* no target */ }
         if (t == null || t.Dead) return false;
         var at = t.transform.position;
         var me = GameInfo.Player;
@@ -389,7 +389,7 @@ internal static class Groups
                 if (!bot) { var ft = __instance.friendButton?.GetComponentInChildren<TMPro.TMP_Text>(true); if (ft != null) ft.text = Friends.IsFriend(player) ? "Remove friend" : "Add friend"; }
                 Show(__instance.inspectTalentsButton, false);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Group menu: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Group menu: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -438,7 +438,7 @@ internal static class Groups
                 _leashSaved = t.TeleportDistanceThreshold;
                 t.TeleportDistanceThreshold = Mathf.Max(_leashSaved, owner != null && owner.InCombat ? FightLeash / 2f : FightLeash); // the game doubles it while the owner fights
             }
-            catch (Exception e) { Plugin.L.LogWarning("Companion leash: " + e.Message); _leashTemplate = null; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Companion leash: " + e.Message); _leashTemplate = null; }
         }
 
         /// <summary>The template is shared by all pets: back to the game's value right after this bot's update.</summary>
@@ -447,7 +447,7 @@ internal static class Groups
         private static void LeashRestore()
         {
             if (_leashTemplate == null) return;
-            try { _leashTemplate.TeleportDistanceThreshold = _leashSaved; } catch { }
+            try { _leashTemplate.TeleportDistanceThreshold = _leashSaved; } catch (Exception exception) { Safe.Warn("Leash restore", exception); }
             _leashTemplate = null;
         }
 
@@ -471,7 +471,7 @@ internal static class Groups
                     if (share < best) { best = share; __result = a; }
                 }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Companion heal target: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Companion heal target: " + e.Message); }
         }
 
         /// <summary>A companion defends the group: a mob attacking another member (or their bot) when none attacks its owner.</summary>
@@ -492,7 +492,7 @@ internal static class Groups
                     if (enemy != null) { __result = enemy; return; }
                 }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Companion defend: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Companion defend: " + e.Message); }
             finally { _findingEnemy = false; }
         }
 
@@ -506,7 +506,7 @@ internal static class Groups
                 var s = CoopManager.Session;
                 if (!__result && s != null && CoopManager.Connected && s.MyGroup != null && s.FreeGroupSlots <= 0) __result = true;
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Group capacity", exception); }
         }
     }
 }

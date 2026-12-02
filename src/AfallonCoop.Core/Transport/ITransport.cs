@@ -21,9 +21,9 @@ public interface ITransport : IDisposable
     bool IsServer { get; }
     string Description { get; }
 
-    event Action<int> Connected;
-    event Action<int, string> Disconnected;
-    event Action<int, ReadOnlyMemory<byte>> Received;
+    event Action<int>? Connected;
+    event Action<int, string>? Disconnected;
+    event Action<int, ReadOnlyMemory<byte>>? Received;
 
     void Poll();
     void Send(int connection, ReadOnlySpan<byte> data, Delivery delivery);

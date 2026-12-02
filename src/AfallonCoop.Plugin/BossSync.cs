@@ -23,9 +23,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class BossSync
 {
-    public const byte Kind = 27;
-    public const byte KindHitEffect = 28;
-    private static readonly NetWriter W = new();
+    public const byte Kind = (byte)WorldKind.Boss;
+    public const byte KindHitEffect = (byte)WorldKind.BossHitEffect;
+    private static readonly NetWriter Writer = new();
     public const byte TargetNone = 0, TargetPlayer = 1, TargetEntity = 2;
 
     private static readonly Dictionary<IntPtr, (int ability, int rank)> RankIndex = new();
@@ -86,14 +86,14 @@ internal static class BossSync
         if (copy == null || ability == null || rank == null) return;
         Casting[copy.Pointer] = (ability, Time.time, castDuration);
         try { CombatEvents.Instance.OnStartedCastingAbility(copy, ability, rank, castDuration); }
-        catch (Exception e) { Plugin.L.LogWarning("Mob cast: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob cast: " + e.Message); }
     }
 
     public static void CastStopped(CombatEntity copy)
     {
         if (copy == null) return;
         Casting.Remove(copy.Pointer);
-        try { CombatEvents.Instance.OnStoppedCastingAbility(copy); } catch { }
+        try { CombatEvents.Instance.OnStoppedCastingAbility(copy); } catch (Exception exception) { Safe.Warn("Copy cast", exception); }
     }
 
     /// <summary>Copies' casts as their owners cast them, for the cast bars (the game reads them off the entity).</summary>
@@ -134,9 +134,9 @@ internal static class BossSync
                     cm.EXECUTE_GROUND_ABILITY(copy, ability, rank, at.transform.position);
                     break;
             }
-            if (BossTrace.On) Plugin.L.LogInfo($"[boss] executed {ability.entryName} ({rank.targetType}) on copy {copy.name} at {(target != null ? target.name : "-")}");
+            if (BossTrace.On) Plugin.ModLog.LogInfo($"[boss] executed {ability.entryName} ({rank.targetType}) on copy {copy.name} at {(target != null ? target.name : "-")}");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Mob ability: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob ability: " + e.Message); }
         finally { _mirroring = false; }
     }
 
@@ -163,11 +163,11 @@ internal static class BossSync
         if (casterId == 0 || !IsHostileMob(caster)) return;
         int abilityId = -1, rankIndex = -1;
         if (_hitRank != null) TryRank(_hitRank, out abilityId, out rankIndex);
-        W.Reset(); W.U8(Kind); W.I32(StableHash.Of(Dungeons.Place)); W.U32(casterId); W.U8((byte)shape);
-        W.F32(pos.x); W.F32(pos.y); W.F32(pos.z); W.F32(rot.x); W.F32(rot.y); W.F32(rot.z); W.F32(rot.w);
-        W.F32(size); W.F32(duration); W.I32(effect); W.F32(cone); W.F32(width);
-        W.Bool(t.hitPlayerSideOnly); W.I32(abilityId); W.I32(rankIndex);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.I32(StableHash.Of(Dungeons.Place)); Writer.U32(casterId); Writer.U8((byte)shape);
+        Writer.F32(pos.x); Writer.F32(pos.y); Writer.F32(pos.z); Writer.F32(rot.x); Writer.F32(rot.y); Writer.F32(rot.z); Writer.F32(rot.w);
+        Writer.F32(size); Writer.F32(duration); Writer.I32(effect); Writer.F32(cone); Writer.F32(width);
+        Writer.Bool(t.hitPlayerSideOnly); Writer.I32(abilityId); Writer.I32(rankIndex);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -196,7 +196,7 @@ internal static class BossSync
                 if (rank != null) t.impactVFXPrefab = rank.TelegraphSpawnVFX;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Ground telegraph: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Ground telegraph: " + e.Message); }
         finally { _spawningRemote = false; }
     }
 
@@ -213,10 +213,10 @@ internal static class BossSync
     private static void SendHitEffect(RPGAbility.RPGAbilityRankData rank, byte mode, uint target, Vector3 pos)
     {
         if (_spawningHitEffect || rank?.hitEffect == null || IsSpatialRank(rank) || !SendsHitEffects(_hitCaster) || !TryRank(rank, out var abilityId, out var rankIndex)) return;
-        W.Reset(); W.U8(KindHitEffect); W.I32(StableHash.Of(Dungeons.Place)); W.I32(abilityId); W.I32(rankIndex);
-        W.U8(mode); W.U32(target); W.F32(pos.x); W.F32(pos.y); W.F32(pos.z);
-        CoopManager.Session.SendWorld(W.Span);
-        if (BossTrace.On) Plugin.L.LogInfo($"[boss] hit effect sent: {rank.hitEffect.name} mode {mode} target {target} at {pos}");
+        Writer.Reset(); Writer.U8(KindHitEffect); Writer.I32(StableHash.Of(Dungeons.Place)); Writer.I32(abilityId); Writer.I32(rankIndex);
+        Writer.U8(mode); Writer.U32(target); Writer.F32(pos.x); Writer.F32(pos.y); Writer.F32(pos.z);
+        CoopManager.Session.SendWorld(Writer.Span);
+        if (BossTrace.On) Plugin.ModLog.LogInfo($"[boss] hit effect sent: {rank.hitEffect.name} mode {mode} target {target} at {pos}");
     }
 
     /// <summary>The hit effect on that entity, as the mob's machine had it (who was hit there, here).</summary>
@@ -240,14 +240,14 @@ internal static class BossSync
         CombatEntity on = null;
         if (mode == HitOnPlayer) on = target == CoopManager.Session.LocalId ? GameInfo.Player : PlayerShells.Get((byte)target);
         else if (mode == HitOnEntity) on = MobSync.EntityOf(target);
-        if (BossTrace.On) Plugin.L.LogInfo($"[boss] hit effect received: {rank.hitEffect.name} mode {mode} on {(on != null ? on.name : "-")} at {pos}");
+        if (BossTrace.On) Plugin.ModLog.LogInfo($"[boss] hit effect received: {rank.hitEffect.name} mode {mode} on {(on != null ? on.name : "-")} at {pos}");
         _spawningHitEffect = true;
         try
         {
             if (on != null) CombatManager.Instance.SpawnHitEffect(on, rank); // the game's own placement (socket, offset, attached)
             else UnityEngine.Object.Destroy(UnityEngine.Object.Instantiate(rank.hitEffect, pos, Quaternion.identity), rank.hitEffectDuration);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Hit effect: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Hit effect: " + e.Message); }
         finally { _spawningHitEffect = false; }
     }
 
@@ -290,14 +290,14 @@ internal static class BossSync
         [HarmonyPatch(typeof(GroundTelegraph), nameof(GroundTelegraph.Spawn))]
         private static void GroundSpawned(GroundTelegraph __result, GroundTelegraph.TelegraphShape __0, Vector3 __1, Quaternion __2, float __3, float __4, int __5, CombatEntity __6, float __7, float __8)
         {
-            try { Spawned(__result, (int)__0, __1, __2, __3, __4, __5, __6, __7, __8); } catch (Exception e) { Plugin.L.LogWarning("Ground telegraph send: " + e.Message); }
+            try { Spawned(__result, (int)__0, __1, __2, __3, __4, __5, __6, __7, __8); } catch (Exception e) { Plugin.ModLog.LogWarning("Ground telegraph send: " + e.Message); }
         }
 
         // ---- hit effects ----
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection), nameof(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection.CombatNodeHit))]
-        private static void ProjectileHitStart(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection __instance) { try { _hitCaster = __instance.casterNode; } catch { } }
+        private static void ProjectileHitStart(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection __instance) { try { _hitCaster = __instance.casterNode; } catch { /* no projectile caster */ } }
 
         [HarmonyFinalizer]
         [HarmonyPatch(typeof(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection), nameof(BLINK.RPGBuilder.LogicMono.ProjectileHitDetection.CombatNodeHit))]
@@ -313,7 +313,7 @@ internal static class BossSync
                 _hitCaster = __instance.casterNode;
                 SendHitEffect(__instance.rankREF, HitAtPoint, 0, __instance.transform.position);
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Projectile hit", exception); }
             finally { _hitCaster = null; }
         }
 
@@ -323,7 +323,7 @@ internal static class BossSync
         private static void AbilityActionsStart(CombatEntity __0, CombatEntity __1, RPGAbility.RPGAbilityRankData __3)
         {
             _hitCaster = __0;
-            try { Used(__0, __1, __3); } catch (Exception e) { Plugin.L.LogWarning("Mob ability send: " + e.Message); }
+            try { Used(__0, __1, __3); } catch (Exception e) { Plugin.ModLog.LogWarning("Mob ability send: " + e.Message); }
         }
 
         [HarmonyFinalizer]
@@ -332,7 +332,7 @@ internal static class BossSync
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(CombatManager), nameof(CombatManager.SpawnHitEffect))]
-        private static void HitEffectSpawned(CombatEntity __0, RPGAbility.RPGAbilityRankData __1) { try { OnHitEntity(__0, __1); } catch { } }
+        private static void HitEffectSpawned(CombatEntity __0, RPGAbility.RPGAbilityRankData __1) { try { OnHitEntity(__0, __1); } catch (Exception exception) { Safe.Warn("Hit effect", exception); } }
 
         /// <summary>An environment trigger (a burning patch, a hazard) burns this machine's own entities; others' burn theirs.</summary>
         [HarmonyPrefix]
@@ -361,7 +361,7 @@ internal static class BossSync
         private static void OwnTargetsOnly(GroundTelegraph __instance, Il2CppSystem.Collections.Generic.List<CombatEntity> __result)
         {
             if (__result == null || !Connected || !IsHostileMob(__instance.casterEntity)) return;
-            try { for (int i = __result.Count - 1; i >= 0; i--) if (Foreign(__result[i])) __result.RemoveAt(i); } catch { }
+            try { for (int i = __result.Count - 1; i >= 0; i--) if (Foreign(__result[i])) __result.RemoveAt(i); } catch (Exception exception) { Safe.Warn("Ground telegraph", exception); }
         }
     }
 }

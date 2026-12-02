@@ -40,7 +40,7 @@ public sealed class RemoteMotion
     public double Delay = 0.12;
     public double MaxExtrapolation = 0.25;
 
-    public PlayerStateMsg Latest { get; private set; }
+    public PlayerStateMsg? Latest { get; private set; }
     public int Count => _samples.Count;
 
     /// <summary>

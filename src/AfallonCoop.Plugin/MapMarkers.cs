@@ -77,11 +77,11 @@ internal static class MapMarkers
                 if (sprite != null) { _sprite = sprite; return true; }
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Map marker sprite: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Map marker sprite: " + e.Message); }
         if (!_warned)
         {
             _warned = true;
-            Plugin.L.LogWarning("Map markers: no player marker to copy yet");
+            Plugin.ModLog.LogWarning("Map markers: no player marker to copy yet");
         }
         return false;
     }
@@ -111,7 +111,7 @@ internal static class MapMarkers
             icon.RefreshPosition();
             return icon;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Map marker: " + e.Message); return null; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Map marker: " + e.Message); return null; }
     }
 
     private static MapIcon Template()
@@ -125,7 +125,7 @@ internal static class MapMarkers
                 foreach (var icon in all)
                     if (icon != null && icon.type == MapIconType.Player) return icon;
         }
-        catch { }
+        catch { /* no player icon */ }
         return null;
     }
 
@@ -136,13 +136,13 @@ internal static class MapMarkers
             var viewer = MapUI.Get()?.viewer;
             if (viewer != null && viewer.quest_overlay != null) return viewer.quest_overlay;
         }
-        catch { }
+        catch { /* no quest overlay */ }
         try
         {
             var map = MapManager.Get();
             if (map != null && map.map_ui != null) return map.map_ui.GetComponentInChildren<MapQuestOverlay>(true);
         }
-        catch { }
+        catch { /* no quest overlay */ }
         return null;
     }
 
@@ -155,7 +155,7 @@ internal static class MapMarkers
             if (map != null) map.DeleteIcon(IdPrefix + id);
             else MapIcon.Delete(IdPrefix + id);
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Map marker", exception); }
     }
 
     public static void Clear()

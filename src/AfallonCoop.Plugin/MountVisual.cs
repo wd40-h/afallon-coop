@@ -71,7 +71,7 @@ internal static class MountVisual
                 rider.localEulerAngles = r.RiderRotation;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Mount visual: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mount visual: " + e.Message); }
         On[root.Pointer] = s;
     }
 
@@ -93,7 +93,7 @@ internal static class MountVisual
                 s.Rider.localPosition = s.RiderPos; s.Rider.localRotation = s.RiderRot; s.Rider.localScale = s.RiderScale;
             }
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Mount rider", exception); }
         if (s.Mount != null) Object.Destroy(s.Mount);
     }
 

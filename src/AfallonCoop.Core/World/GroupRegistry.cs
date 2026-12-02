@@ -31,7 +31,7 @@ public sealed class GroupRegistry
         public byte Id;
         public string LeaderKey = "";
         public readonly List<Member> Members = new(); // join order = position in the group
-        public Member Leader => Members.FirstOrDefault(m => m.Key == LeaderKey);
+        public Member? Leader => Members.FirstOrDefault(m => m.Key == LeaderKey);
         public int Size => Members.Count + Members.Sum(m => m.Bots);
         public override string ToString() => $"#{Id} leader={LeaderKey} [{string.Join(",", Members.Select(m => m.Key + (m.Online ? "" : "(off)")))}]";
     }
@@ -44,19 +44,19 @@ public sealed class GroupRegistry
     private byte _nextId = 1;
 
     /// <summary>The groups changed (send the new state to everyone).</summary>
-    public event Action Changed;
+    public event Action? Changed;
     /// <summary>(player, message): tell one player why something did not happen, or what happened to them.</summary>
-    public event Action<byte, string> Notice;
+    public event Action<byte, string>? Notice;
     /// <summary>(invitee, inviter): ask the invitee.</summary>
-    public event Action<byte, byte> InviteSent;
+    public event Action<byte, byte>? InviteSent;
     /// <summary>(owner, npc id): the leader sent this bot of the owner's away.</summary>
-    public event Action<byte, int> BotDismissed;
+    public event Action<byte, int>? BotDismissed;
     /// <summary>(player): a member came back to their group after a disconnect.</summary>
-    public event Action<byte> Rejoined;
+    public event Action<byte>? Rejoined;
 
     public IReadOnlyList<Group> All => _groups;
 
-    public Group GroupOf(byte player)
+    public Group? GroupOf(byte player)
     {
         MemberOf(player, out var group);
         return group;
@@ -65,7 +65,7 @@ public sealed class GroupRegistry
     public bool IsLeader(byte player)
     {
         var member = MemberOf(player, out var group);
-        return member != null && group.LeaderKey == member.Key;
+        return member != null && group!.LeaderKey == member.Key;
     }
 
     public int BotsOf(byte player)
@@ -99,7 +99,7 @@ public sealed class GroupRegistry
         _bots.Remove(player);
         if (member == null) return;
         member.Id = Offline;
-        if (group.LeaderKey == member.Key) PassLead(group);
+        if (group!.LeaderKey == member.Key) PassLead(group);
         Changed?.Invoke();
     }
 
@@ -161,7 +161,7 @@ public sealed class GroupRegistry
         _invites.Remove(player);
         var member = MemberOf(player, out var group);
         if (member == null) return;
-        Remove(group, member);
+        Remove(group!, member);
         _bots[player] = member.Bots;
         Changed?.Invoke();
     }
@@ -170,7 +170,7 @@ public sealed class GroupRegistry
     public void Kick(byte leader, string key)
     {
         var leaderMember = MemberOf(leader, out var group);
-        if (leaderMember == null || group.LeaderKey != leaderMember.Key || key == leaderMember.Key) return;
+        if (leaderMember == null || group!.LeaderKey != leaderMember.Key || key == leaderMember.Key) return;
         var member = group.Members.FirstOrDefault(m => m.Key == key);
         if (member == null) return;
         if (member.Online)
@@ -188,7 +188,7 @@ public sealed class GroupRegistry
         var leaderMember = MemberOf(leader, out var group);
         var targetMember = MemberOf(target, out var targetGroup);
         if (leaderMember == null || targetMember == null || group != targetGroup) return;
-        if (group.LeaderKey != leaderMember.Key || !targetMember.Online) return;
+        if (group!.LeaderKey != leaderMember.Key || !targetMember.Online) return;
         group.LeaderKey = targetMember.Key;
         Notice?.Invoke(target, "You are the group leader now.");
         Changed?.Invoke();
@@ -202,7 +202,7 @@ public sealed class GroupRegistry
         BotDismissed?.Invoke(owner, npcId);
     }
 
-    private Member MemberOf(byte player, out Group group)
+    private Member? MemberOf(byte player, out Group? group)
     {
         group = null;
         if (!_keyOf.TryGetValue(player, out var key)) return null;
@@ -226,7 +226,7 @@ public sealed class GroupRegistry
     private bool HasPendingInvite(byte invitee, double now) =>
         _invites.TryGetValue(invitee, out var pending) && now - pending.at < InviteTimeout;
 
-    private bool HasRoomFor(Group group, byte inviter, byte newcomer)
+    private bool HasRoomFor(Group? group, byte inviter, byte newcomer)
     {
         int size = group?.Size ?? 1 + BotsOf(inviter);
         return size + 1 + BotsOf(newcomer) <= MaxSize;

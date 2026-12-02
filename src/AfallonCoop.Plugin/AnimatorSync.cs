@@ -105,7 +105,7 @@ internal sealed class AnimatorFollower
             _mismatchSince[i] = 0;
             // Join the owner's state at the same point in it, so short actions (swings) are not replayed from the start late.
             if (TraceName != null)
-                Plugin.L.LogInfo($"Anim {Time.time:0.00} '{TraceName}' L{i} forced {cur} -> {target} at {ls[i].NormalizedTime:0.00} (has={a.HasState(i, target)}, next={next})");
+                Plugin.ModLog.LogInfo($"Anim {Time.time:0.00} '{TraceName}' L{i} forced {cur} -> {target} at {ls[i].NormalizedTime:0.00} (has={a.HasState(i, target)}, next={next})");
             if (a.HasState(i, target)) a.CrossFade(target, 0.1f, i, ls[i].NormalizedTime % 1f);
         }
     }

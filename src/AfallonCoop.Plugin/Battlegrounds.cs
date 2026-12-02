@@ -34,7 +34,7 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Battlegrounds
 {
-    public const byte Kind = 38;
+    public const byte Kind = (byte)WorldKind.Battlegrounds;
     private const byte OpQueue = 1, OpUnqueue = 2, OpMatch = 3, OpAnswer = 4, OpReady = 5, OpGo = 6, OpCancel = 7, OpLead = 8,
         OpParty = 9, OpState = 10, OpAssault = 11, OpKill = 12, OpHonor = 13, OpStats = 14, OpHit = 15, OpAlert = 16;
 
@@ -42,11 +42,11 @@ internal static class Battlegrounds
     public const float Window = 30f;
     private const float StateEvery = 0.5f, StatsEvery = 1f, ArrivalWait = 60f;
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static BattlegroundService Svc { get { try { return BattlegroundService.Instance; } catch { return null; } } }
-    private static AfallonCoop.Session.CoopSession S => CoopManager.Connected ? CoopManager.Session : null;
-    private static byte Me => S?.LocalId ?? 0;
-    private static bool Coop => S != null && S.PlayerCount >= 2;
+    private static AfallonCoop.Session.CoopSession Session => CoopManager.Connected ? CoopManager.Session : null;
+    private static byte Me => Session?.LocalId ?? 0;
+    private static bool Coop => Session != null && Session.PlayerCount >= 2;
 
     // ================================================================ the match this player is in
 
@@ -87,7 +87,7 @@ internal static class Battlegrounds
             if (all == null || d == null) return -1;
             for (int i = 0; i < all.Length; i++) if (all[i] != null && all[i].Pointer == d.Pointer) return i;
         }
-        catch { }
+        catch { /* no battleground settings */ }
         return -1;
     }
 
@@ -107,11 +107,11 @@ internal static class Battlegrounds
 
     private static void Send(byte op, Action<NetWriter> body)
     {
-        var s = S;
+        var s = Session;
         if (s == null) return;
-        W.Reset(); W.U8(Kind); W.U8(op);
-        body?.Invoke(W);
-        s.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(op);
+        body?.Invoke(Writer);
+        s.SendWorld(Writer.Span);
     }
 
     // ================================================================ queue (any machine) and the host's matchmaking
@@ -122,7 +122,7 @@ internal static class Battlegrounds
 
     private static List<byte> MyQueueUnit()
     {
-        var g = S?.MyGroup;
+        var g = Session?.MyGroup;
         if (g != null && g.Leader == Me) return g.Players.ToList();
         return new List<byte> { Me };
     }
@@ -133,15 +133,15 @@ internal static class Battlegrounds
         if (idx < 0) return;
         var unit = MyQueueUnit();
         Send(OpQueue, w => { w.U8((byte)idx); w.U8((byte)unit.Count); foreach (var p in unit) w.U8(p); });
-        if (S.IsHost) HostQueue(Me, idx, unit);
-        Plugin.L.LogInfo($"Battleground: queued for #{idx} ({unit.Count} players)");
+        if (Session.IsHost) HostQueue(Me, idx, unit);
+        Plugin.ModLog.LogInfo($"Battleground: queued for #{idx} ({unit.Count} players)");
     }
 
     private static void OnUnqueued()
     {
         var unit = MyQueueUnit();
         Send(OpUnqueue, w => { w.U8((byte)unit.Count); foreach (var p in unit) w.U8(p); });
-        if (S.IsHost) HostUnqueue(unit);
+        if (Session.IsHost) HostUnqueue(unit);
     }
 
     /// <summary>A group's leader queued: the members are queued too, with the game's own queue (their status, their checks).</summary>
@@ -158,7 +158,7 @@ internal static class Battlegrounds
         if (ok) { Hud.Notify($"Your group is queued for {Localize.Source(d.DisplayName)}"); return; }
         Hud.Notify($"Your group queued for a battleground, but: {svc.Status}");
         Send(OpUnqueue, w => { w.U8(1); w.U8(Me); });
-        if (S.IsHost) HostUnqueue(new List<byte> { Me });
+        if (Session.IsHost) HostUnqueue(new List<byte> { Me });
     }
 
     private static void HostQueue(byte from, int def, List<byte> unit)
@@ -167,7 +167,7 @@ internal static class Battlegrounds
         var g = Gatherings.FirstOrDefault(x => x.Def == def);
         if (g == null) Gatherings.Add(g = new Gathering { Def = def, Since = Time.unscaledTime });
         g.Units.Add(unit);
-        Plugin.L.LogInfo($"Battleground (host): #{from} queued {string.Join(",", unit)} for #{def}, {g.Units.Sum(u => u.Count)} waiting");
+        Plugin.ModLog.LogInfo($"Battleground (host): #{from} queued {string.Join(",", unit)} for #{def}, {g.Units.Sum(u => u.Count)} waiting");
     }
 
     private static void HostUnqueue(List<byte> players)
@@ -180,7 +180,7 @@ internal static class Battlegrounds
     /// <summary>Host: a gathering becomes a match when its window is over, or at once if every player here queued.</summary>
     private static void HostMatchmaking()
     {
-        var s = S;
+        var s = Session;
         if (s == null || !s.IsHost || Gatherings.Count == 0) return;
         foreach (var g in Gatherings.ToList())
         {
@@ -220,8 +220,8 @@ internal static class Battlegrounds
         if (team[authority] == PvPTeam.Red) foreach (var p in team.Keys.ToList()) team[p] = team[p] == PvPTeam.Blue ? PvPTeam.Red : PvPTeam.Blue;
         uint id = (uint)Rng.Next(1, int.MaxValue);
         float seconds = 40f;
-        try { seconds = Mathf.Max(15f, Svc.Settings.InvitationSeconds); } catch { }
-        Plugin.L.LogInfo($"Battleground (host): match {id:x8} #{g.Def}, authority #{authority}: {string.Join(", ", team.Select(kv => $"#{kv.Key} {kv.Value}"))}");
+        try { seconds = Mathf.Max(15f, Svc.Settings.InvitationSeconds); } catch { /* no battleground settings */ }
+        Plugin.ModLog.LogInfo($"Battleground (host): match {id:x8} #{g.Def}, authority #{authority}: {string.Join(", ", team.Select(kv => $"#{kv.Key} {kv.Value}"))}");
         Send(OpMatch, w =>
         {
             w.U32(id); w.U8((byte)g.Def); w.U8(authority); w.F32(seconds);
@@ -255,14 +255,14 @@ internal static class Battlegrounds
         var party = MyPartyIds();
         Send(OpParty, w => { w.U32(id); w.U8((byte)party.Count); foreach (var n in party) w.I32(n); });
         _match.Bots[Me] = party;
-        Plugin.L.LogInfo($"Battleground: invited to match {id:x8} ({d.DisplayName}), team {MyTeam}, authority #{authority}");
+        Plugin.ModLog.LogInfo($"Battleground: invited to match {id:x8} ({d.DisplayName}), team {MyTeam}, authority #{authority}");
     }
 
     private static List<int> MyPartyIds()
     {
         var list = new List<int>();
         try { foreach (var e in BattlegroundService.ExistingParty()) { var n = e?.GetNPCData(); if (n != null) list.Add(n.ID); } }
-        catch { }
+        catch { /* the party is gone */ }
         return list;
     }
 
@@ -298,7 +298,7 @@ internal static class Battlegrounds
             byte next = accepted[0];
             m.Authority = next;
             Send(OpLead, w => { w.U32(m.Id); w.U8(next); w.U16(0); });
-            Plugin.L.LogInfo($"Battleground: not going, match {m.Id:x8} passes to #{next}");
+            Plugin.ModLog.LogInfo($"Battleground: not going, match {m.Id:x8} passes to #{next}");
             _match = null;
             return;
         }
@@ -349,7 +349,7 @@ internal static class Battlegrounds
         bool ok;
         try { ok = svc.Accept(); } finally { _going = false; }
         if (!ok) { Hud.Notify("Could not enter the battleground: " + svc.Status); _match = null; }
-        else Plugin.L.LogInfo($"Battleground: entering match {_match.Id:x8} as {MyTeam}");
+        else Plugin.ModLog.LogInfo($"Battleground: entering match {_match.Id:x8} as {MyTeam}");
     }
 
     private static void Cancel(string reason)
@@ -427,7 +427,7 @@ internal static class Battlegrounds
         var m = new BattlegroundService.Member { Entity = e, Team = team, OriginalParty = false, Objective = -1, NextThink = Time.time };
         svc.members.Add(m);
         svc.lookup[e] = m;
-        if (nameplate) try { UIEvents.Instance?.OnEnableNameplate(e); } catch { }
+        if (nameplate) try { UIEvents.Instance?.OnEnableNameplate(e); } catch { /* the nameplate is gone */ }
     }
 
     /// <summary>
@@ -460,7 +460,7 @@ internal static class Battlegrounds
                 if (ownSide && m.Team != mine)
                 {
                     m.Team = mine;
-                    try { BattlegroundService.Teleport(e, svc.SpawnPosition(mine, members.IndexOf(m))); } catch { }
+                    try { BattlegroundService.Teleport(e, svc.SpawnPosition(mine, members.IndexOf(m))); } catch (Exception exception) { Safe.Warn("Battleground teleport", exception); }
                 }
                 if (IAmAuthority && !ownSide && e.TryCast<MobCombatEntity>() is { } bot && !MobSync.IsOwned(bot)) MobSync.TrackLoose(bot, bot: true);
                 if (IAmAuthority && !ownSide && MobSync.TryGetOwnedNetId(e, out var nid)) NpcTeams[nid] = m.Team;
@@ -516,7 +516,7 @@ internal static class Battlegrounds
             if (_wasInArena && svc.Phase == BattlegroundPhase.Idle) End();
             return;
         }
-        if (!_wasInArena) { _wasInArena = true; _arenaSince = Time.unscaledTime; _completedSeen = (PvPTeam)(-9); Plugin.L.LogInfo($"Battleground: in the arena, match {_match.Id:x8}, authority #{_match.Authority}"); }
+        if (!_wasInArena) { _wasInArena = true; _arenaSince = Time.unscaledTime; _completedSeen = (PvPTeam)(-9); Plugin.ModLog.LogInfo($"Battleground: in the arena, match {_match.Id:x8}, authority #{_match.Authority}"); }
         if (Time.unscaledTime >= _nextSync) { _nextSync = Time.unscaledTime + 0.25f; SyncMembers(svc); }
         if (Time.unscaledTime >= _nextStats) { _nextStats = Time.unscaledTime + StatsEvery; SendStats(svc); }
         if (IAmAuthority && Time.unscaledTime >= _nextState) { _nextState = Time.unscaledTime + StateEvery; SendState(svc); }
@@ -525,7 +525,7 @@ internal static class Battlegrounds
 
     private static void End()
     {
-        Plugin.L.LogInfo("Battleground: match over here");
+        Plugin.ModLog.LogInfo("Battleground: match over here");
         _match = null;
         _wasInArena = false;
         NpcTeams.Clear();
@@ -548,14 +548,12 @@ internal static class Battlegrounds
             if (svc.WinningTeam == PvPTeam.Red) { data.Losses--; data.Wins++; }
             else { data.Wins--; data.Losses++; }
             RPGBuilderJsonSaver.SaveCharacterData();
-            Plugin.L.LogInfo($"Battleground: result for red counted ({svc.WinningTeam} won): wins {data.Wins}, losses {data.Losses}");
+            Plugin.ModLog.LogInfo($"Battleground: result for red counted ({svc.WinningTeam} won): wins {data.Wins}, losses {data.Losses}");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Battleground result: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Battleground result: " + e.Message); }
     }
 
     // ---------------- authority: the match's state for everyone ----------------
-
-    private static string _sentNodes = "";
 
     private static void SendState(BattlegroundService svc)
     {
@@ -628,8 +626,8 @@ internal static class Battlegrounds
             if (Mathf.Abs(svc.battleStarted - started) > 0.5f) svc.battleStarted = started;
             if (phase == BattlegroundPhase.Completed)
             {
-                Plugin.L.LogInfo($"Battleground: the match is over, {winner} won");
-                try { svc.Complete(winner); } catch (Exception e) { Plugin.L.LogWarning("Battleground complete: " + e.Message); }
+                Plugin.ModLog.LogInfo($"Battleground: the match is over, {winner} won");
+                try { svc.Complete(winner); } catch (Exception e) { Plugin.ModLog.LogWarning("Battleground complete: " + e.Message); }
             }
         }
     }
@@ -639,9 +637,9 @@ internal static class Battlegrounds
     {
         svc.Phase = BattlegroundPhase.Fighting;
         svc.battleStarted = Time.time - elapsed;
-        try { svc.Arena.SetGates(false); } catch { }
-        foreach (var m in svc.members) if (m?.Entity != null && !PlayerShells.TryGetPlayer(m.Entity, out _)) try { UIEvents.Instance?.OnEnableNameplate(m.Entity); } catch { }
-        Plugin.L.LogInfo("Battleground: the fight begins");
+        try { svc.Arena.SetGates(false); } catch (Exception exception) { Safe.Warn("Battleground gates", exception); }
+        foreach (var m in svc.members) if (m?.Entity != null && !PlayerShells.TryGetPlayer(m.Entity, out _)) try { UIEvents.Instance?.OnEnableNameplate(m.Entity); } catch { /* the nameplate is gone */ }
+        Plugin.ModLog.LogInfo("Battleground: the fight begins");
     }
 
     // ---------------- follower: what the game's Update would do for this machine's own characters ----------------
@@ -709,7 +707,7 @@ internal static class Battlegrounds
             var team = m.Team;
             uint id = _match.Id;
             Send(OpAssault, w => { w.U32(id); w.U8((byte)node); w.U8((byte)team); WriteRef(w, e); });
-            Plugin.L.LogInfo($"Battleground: capture of base {node} done, told the authority");
+            Plugin.ModLog.LogInfo($"Battleground: capture of base {node} done, told the authority");
         }
     }
 
@@ -785,8 +783,8 @@ internal static class Battlegrounds
         if (m == null) return;
         m.Kills++;
         svc.AddHonor(m, svc.Definition.HonorPerKill);
-        if (e.Pointer == GameInfo.Player?.Pointer) try { svc.Data.HonorableKills++; } catch { }
-        Plugin.L.LogInfo($"Battleground: a kill for {PvPCombat.Name(e)} (+{svc.Definition.HonorPerKill} honor)");
+        if (e.Pointer == GameInfo.Player?.Pointer) try { svc.Data.HonorableKills++; } catch { /* the match data is gone */ }
+        Plugin.ModLog.LogInfo($"Battleground: a kill for {PvPCombat.Name(e)} (+{svc.Definition.HonorPerKill} honor)");
         _nextStats = 0f;
     }
 
@@ -835,7 +833,7 @@ internal static class Battlegrounds
             int hs = MobSync.HealthStat;
             if (stats.ContainsKey(hs)) CombatEvents.Instance?.OnStatValueChanged(me, stats[hs], CombatUtilities.GetCurrentStatValue(me, hs), CombatUtilities.GetMaxStatValue(me, hs));
         }
-        catch { }
+        catch { /* the stat frame redraws on its own */ }
     }
 
     private static bool WhereAt(double t, out Vector3 p, out bool dead)
@@ -906,7 +904,7 @@ internal static class Battlegrounds
         if (refuse != null)
         {
             _hitsRefused++;
-            Plugin.L.LogInfo($"Battleground: hit {amount:0} from #{from} refused: {refuse}");
+            Plugin.ModLog.LogInfo($"Battleground: hit {amount:0} from #{from} refused: {refuse}");
             return;
         }
         _hitsTaken++;
@@ -918,7 +916,7 @@ internal static class Battlegrounds
     private static void HandOver()
     {
         var m = _match;
-        var s = S;
+        var s = Session;
         if (m == null || s == null || !IAmAuthority) return;
         string place = Dungeons.Place;
         byte? next = null;
@@ -930,7 +928,7 @@ internal static class Battlegrounds
         byte to = next.Value;
         Send(OpLead, w => { w.U32(id); w.U8(to); w.U16((ushort)npcs.Count); foreach (var n in npcs) w.U32(n); });
         m.Authority = to;
-        Plugin.L.LogInfo($"Battleground: leaving, match {id:x8} and {npcs.Count} adventurers pass to #{to}");
+        Plugin.ModLog.LogInfo($"Battleground: leaving, match {id:x8} and {npcs.Count} adventurers pass to #{to}");
     }
 
     private static void NewAuthority(byte to, List<uint> npcs)
@@ -947,7 +945,7 @@ internal static class Battlegrounds
         }
         if (to == Me)
         {
-            Plugin.L.LogInfo($"Battleground: this machine runs the match now ({adopted}/{npcs.Count} adventurers taken over)");
+            Plugin.ModLog.LogInfo($"Battleground: this machine runs the match now ({adopted}/{npcs.Count} adventurers taken over)");
             Hud.Notify("You now host this battleground");
             StateNow();
         }
@@ -962,12 +960,12 @@ internal static class Battlegrounds
         m.Answers.Remove(player);
         m.Bots.Remove(player);
         if (m.Authority != player) return;
-        var s = S;
+        var s = Session;
         string place = Dungeons.Place;
         byte next = Me;
         foreach (var p in m.Team.Keys.OrderBy(p => p))
             if (p == Me || (s != null && s.Players.TryGetValue(p, out var info) && (!m.Going || info.Scene == place))) { next = p; break; }
-        Plugin.L.LogInfo($"Battleground: the match's authority #{player} left, #{next} takes over");
+        Plugin.ModLog.LogInfo($"Battleground: the match's authority #{player} left, #{next} takes over");
         NewAuthority(next, NpcTeams.Keys.ToList());
     }
 
@@ -991,88 +989,18 @@ internal static class Battlegrounds
     public static void Receive(byte from, ref NetReader r)
     {
         byte op = r.U8();
-        var s = S;
-        if (s == null) return;
+        if (Session == null) return;
         switch (op)
         {
-            case OpQueue:
-            {
-                int def = r.U8(); int n = r.U8();
-                var unit = new List<byte>(); for (int i = 0; i < n; i++) unit.Add(r.U8());
-                if (s.IsHost) HostQueue(from, def, unit);
-                MemberQueue(from, def, unit);
-                break;
-            }
-            case OpUnqueue:
-            {
-                int n = r.U8(); var unit = new List<byte>(); for (int i = 0; i < n; i++) unit.Add(r.U8());
-                if (s.IsHost) HostUnqueue(unit);
-                if (from != Me && unit.Contains(Me) && Svc?.Phase == BattlegroundPhase.Queued) // the leader left the queue
-                {
-                    _fromNet = true;
-                    try { Svc.Cancel("Your group left the battleground queue"); } finally { _fromNet = false; }
-                }
-                break;
-            }
-            case OpMatch:
-            {
-                uint id = r.U32(); int def = r.U8(); byte authority = r.U8(); float seconds = r.F32();
-                int n = r.U8(); var team = new Dictionary<byte, PvPTeam>();
-                for (int i = 0; i < n; i++) { byte p = r.U8(); team[p] = (PvPTeam)r.U8(); }
-                if (from == ProtocolInfo.HostId) Invited(id, def, authority, seconds, team);
-                break;
-            }
-            case OpParty:
-            {
-                uint id = r.U32(); int n = r.U8(); var ids = new List<int>(); for (int i = 0; i < n; i++) ids.Add(r.I32());
-                if (_match != null && _match.Id == id) _match.Bots[from] = ids;
-                break;
-            }
-            case OpAnswer:
-            {
-                uint id = r.U32(); byte a = r.U8();
-                if (_match == null || _match.Id != id || _match.Going || !_match.Answers.ContainsKey(from)) break;
-                _match.Answers[from] = a;
-                if (IAmAuthority) { BroadcastReady(); if (a == 1) Hud.Notify($"{Groups.Name(from)} is ready"); TryFinish(); }
-                break;
-            }
-            case OpReady:
-            {
-                uint id = r.U32(); int n = r.U8();
-                for (int i = 0; i < n; i++) { byte p = r.U8(); byte a = r.U8(); if (_match != null && _match.Id == id && !_match.Going && p != Me) _match.Answers[p] = a; }
-                break;
-            }
-            case OpGo:
-            {
-                uint id = r.U32(); byte authority = r.U8(); int n = r.U8();
-                var team = new Dictionary<byte, PvPTeam>(); var bots = new Dictionary<byte, List<int>>();
-                for (int i = 0; i < n; i++)
-                {
-                    byte p = r.U8(); team[p] = (PvPTeam)r.U8();
-                    int nb = r.U8(); var list = new List<int>(); for (int k = 0; k < nb; k++) list.Add(r.I32());
-                    bots[p] = list;
-                }
-                if (_match == null || _match.Id != id || _match.Going) break;
-                if (!team.ContainsKey(Me)) { _match = null; break; }
-                _match.Authority = authority;
-                _match.Team.Clear(); foreach (var kv in team) _match.Team[kv.Key] = kv.Value;
-                _match.Bots.Clear(); foreach (var kv in bots) _match.Bots[kv.Key] = kv.Value;
-                Go();
-                break;
-            }
-            case OpCancel:
-            {
-                uint id = r.U32(); string reason = r.Str();
-                if (_match != null && _match.Id == id && !_match.Going) CancelHere(reason);
-                break;
-            }
-            case OpLead:
-            {
-                uint id = r.U32(); byte to = r.U8(); int n = r.U16();
-                var npcs = new List<uint>(); for (int i = 0; i < n; i++) npcs.Add(r.U32());
-                if (_match != null && _match.Id == id) NewAuthority(to, npcs);
-                break;
-            }
+            case OpQueue: ReceiveQueue(from, ref r); break;
+            case OpUnqueue: ReceiveUnqueue(from, ref r); break;
+            case OpMatch: ReceiveMatch(from, ref r); break;
+            case OpParty: ReceiveParty(from, ref r); break;
+            case OpAnswer: ReceiveAnswer(from, ref r); break;
+            case OpReady: ReceiveReady(ref r); break;
+            case OpGo: ReceiveGo(ref r); break;
+            case OpCancel: ReceiveCancel(ref r); break;
+            case OpLead: ReceiveLead(ref r); break;
             case OpState: ReceiveState(from, ref r); break;
             case OpAssault: ReceiveAssault(from, ref r); break;
             case OpKill:
@@ -1089,16 +1017,95 @@ internal static class Battlegrounds
             }
             case OpStats: ReceiveStats(ref r); break;
             case OpHit: ReceiveHit(from, ref r); break;
-            case OpAlert:
-            {
-                uint id = r.U32(); string text = r.Str();
-                if (InMatch && id == _match.Id && from == _match.Authority)
-                {
-                    _fromNet = true;
-                    try { PvPCombat.Alert(text); } finally { _fromNet = false; }
-                }
-                break;
-            }
+            case OpAlert: ReceiveAlert(from, ref r); break;
+        }
+    }
+
+    private static void ReceiveQueue(byte from, ref NetReader r)
+    {
+        int def = r.U8(); int n = r.U8();
+        var unit = new List<byte>(); for (int i = 0; i < n; i++) unit.Add(r.U8());
+        if (Session.IsHost) HostQueue(from, def, unit);
+        MemberQueue(from, def, unit);
+    }
+
+    private static void ReceiveUnqueue(byte from, ref NetReader r)
+    {
+        int n = r.U8(); var unit = new List<byte>(); for (int i = 0; i < n; i++) unit.Add(r.U8());
+        if (Session.IsHost) HostUnqueue(unit);
+        if (from != Me && unit.Contains(Me) && Svc?.Phase == BattlegroundPhase.Queued) // the leader left the queue
+        {
+            _fromNet = true;
+            try { Svc.Cancel("Your group left the battleground queue"); } finally { _fromNet = false; }
+        }
+    }
+
+    private static void ReceiveMatch(byte from, ref NetReader r)
+    {
+        uint id = r.U32(); int def = r.U8(); byte authority = r.U8(); float seconds = r.F32();
+        int n = r.U8(); var team = new Dictionary<byte, PvPTeam>();
+        for (int i = 0; i < n; i++) { byte p = r.U8(); team[p] = (PvPTeam)r.U8(); }
+        if (from == ProtocolInfo.HostId) Invited(id, def, authority, seconds, team);
+    }
+
+    private static void ReceiveParty(byte from, ref NetReader r)
+    {
+        uint id = r.U32(); int n = r.U8(); var ids = new List<int>(); for (int i = 0; i < n; i++) ids.Add(r.I32());
+        if (_match != null && _match.Id == id) _match.Bots[from] = ids;
+    }
+
+    private static void ReceiveAnswer(byte from, ref NetReader r)
+    {
+        uint id = r.U32(); byte a = r.U8();
+        if (_match == null || _match.Id != id || _match.Going || !_match.Answers.ContainsKey(from)) return;
+        _match.Answers[from] = a;
+        if (IAmAuthority) { BroadcastReady(); if (a == 1) Hud.Notify($"{Groups.Name(from)} is ready"); TryFinish(); }
+    }
+
+    private static void ReceiveReady(ref NetReader r)
+    {
+        uint id = r.U32(); int n = r.U8();
+        for (int i = 0; i < n; i++) { byte p = r.U8(); byte a = r.U8(); if (_match != null && _match.Id == id && !_match.Going && p != Me) _match.Answers[p] = a; }
+    }
+
+    private static void ReceiveGo(ref NetReader r)
+    {
+        uint id = r.U32(); byte authority = r.U8(); int n = r.U8();
+        var team = new Dictionary<byte, PvPTeam>(); var bots = new Dictionary<byte, List<int>>();
+        for (int i = 0; i < n; i++)
+        {
+            byte p = r.U8(); team[p] = (PvPTeam)r.U8();
+            int nb = r.U8(); var list = new List<int>(); for (int k = 0; k < nb; k++) list.Add(r.I32());
+            bots[p] = list;
+        }
+        if (_match == null || _match.Id != id || _match.Going) return;
+        if (!team.ContainsKey(Me)) { _match = null; return; }
+        _match.Authority = authority;
+        _match.Team.Clear(); foreach (var kv in team) _match.Team[kv.Key] = kv.Value;
+        _match.Bots.Clear(); foreach (var kv in bots) _match.Bots[kv.Key] = kv.Value;
+        Go();
+    }
+
+    private static void ReceiveCancel(ref NetReader r)
+    {
+        uint id = r.U32(); string reason = r.Str();
+        if (_match != null && _match.Id == id && !_match.Going) CancelHere(reason);
+    }
+
+    private static void ReceiveLead(ref NetReader r)
+    {
+        uint id = r.U32(); byte to = r.U8(); int n = r.U16();
+        var npcs = new List<uint>(); for (int i = 0; i < n; i++) npcs.Add(r.U32());
+        if (_match != null && _match.Id == id) NewAuthority(to, npcs);
+    }
+
+    private static void ReceiveAlert(byte from, ref NetReader r)
+    {
+        uint id = r.U32(); string text = r.Str();
+        if (InMatch && id == _match.Id && from == _match.Authority)
+        {
+            _fromNet = true;
+            try { PvPCombat.Alert(text); } finally { _fromNet = false; }
         }
     }
 
@@ -1173,7 +1180,7 @@ internal static class Battlegrounds
             var d = all[i];
             if (d == null) continue;
             bool loadable = false;
-            try { loadable = BLINK.RPGBuilder.Dungeons.DungeonFinderService.CanLoadScene(d.Scene?.entryName); } catch { }
+            try { loadable = BLINK.RPGBuilder.Dungeons.DungeonFinderService.CanLoadScene(d.Scene?.entryName); } catch { /* the scene probe is optional */ }
             sb.Append($"#{i} '{d.DisplayName}' size {d.TeamSize} lvl {d.MinimumLevel}+ scene {d.Scene?.entryName} loadable={loadable}; ");
         }
         try { var tab = UnityEngine.Object.FindObjectOfType<BattlegroundFinderTab>(true); sb.Append($"finder tab: {(tab == null ? "none" : "enabled=" + tab.EnableBattlegroundTab + " button=" + (tab.BattlegroundsTab != null && tab.BattlegroundsTab.gameObject.activeInHierarchy))}"); } catch (Exception e) { sb.Append(e.Message); }
@@ -1237,7 +1244,7 @@ internal static class Battlegrounds
         private static bool QueueStart(ref bool __result)
         {
             if (_fromNet || !Coop) return true;
-            var g = S.MyGroup;
+            var g = Session.MyGroup;
             if (g == null || g.Leader == Me) return true;
             Hud.Notify("Only your group leader can queue for a battleground");
             __result = false;
@@ -1249,7 +1256,7 @@ internal static class Battlegrounds
         private static void Queued(BattlegroundDefinition __0, bool __result)
         {
             if (!__result || _fromNet || !Coop) return;
-            try { OnQueued(__0); } catch (Exception e) { Plugin.L.LogWarning("Battleground queue: " + e.Message); }
+            try { OnQueued(__0); } catch (Exception e) { Plugin.ModLog.LogWarning("Battleground queue: " + e.Message); }
         }
 
         [HarmonyPrefix]
@@ -1267,7 +1274,7 @@ internal static class Battlegrounds
                 if (__state == BattlegroundPhase.Queued) OnUnqueued();
                 else if (__state == BattlegroundPhase.Invitation && _match != null && !_match.Going) Answer(false);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground cancel: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground cancel: " + e.Message); }
         }
 
         /// <summary>
@@ -1297,7 +1304,7 @@ internal static class Battlegrounds
                     }
                 }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground update: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground update: " + e.Message); }
             return true;
         }
 
@@ -1331,7 +1338,7 @@ internal static class Battlegrounds
                 if (!IAmAuthority) { __result = true; return false; }
                 __result = PlanWithPlayers(__instance, allowed);
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground plan: " + e.Message); __result = false; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground plan: " + e.Message); __result = false; }
             return false;
         }
 
@@ -1351,7 +1358,7 @@ internal static class Battlegrounds
                 }
                 HandOver();
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground leave: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground leave: " + e.Message); }
             return true;
         }
 
@@ -1376,7 +1383,7 @@ internal static class Battlegrounds
                 _victim = v; _deathsBefore = v.Deaths;
                 if (v.LastAttacker != null && Time.time - v.LastHitAt <= 10f && __instance.lookup.TryGetValue(v.LastAttacker, out var k) && k.Team != v.Team) _killer = k;
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Battleground defeat", exception); }
             return true;
         }
 
@@ -1394,7 +1401,7 @@ internal static class Battlegrounds
                 Send(OpKill, w => { w.U8(owner); w.U32(id); WriteRef(w, killer); });
                 _nextStats = 0f;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground kill: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground kill: " + e.Message); }
             finally { _victim = null; _killer = null; }
         }
 
@@ -1416,7 +1423,7 @@ internal static class Battlegrounds
                     Send(OpHonor, w => { w.U8(owner); w.U32(id); WriteRef(w, e); w.I32(__1); });
                 }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Battleground honor: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Battleground honor: " + e.Message); }
             return false;
         }
 
@@ -1449,7 +1456,7 @@ internal static class Battlegrounds
                 __result = __instance.State.Owner == MyTeam && __instance.State.IsContested
                     ? Localize.UIFormat("session.defend_0_e89f595a", name) : Localize.UIFormat("session.assault_0_04fd6178", name);
             }
-            catch { }
+            catch { /* the objective label redraws on its own */ }
         }
 
         /// <summary>The invitation window shows the ready check.</summary>
@@ -1462,7 +1469,7 @@ internal static class Battlegrounds
                 var text = ReadyText();
                 if (text != null && __instance.Detail != null) __instance.Detail.text = text;
             }
-            catch { }
+            catch { /* the label redraws on its own */ }
         }
     }
 
@@ -1510,7 +1517,7 @@ internal static class Battlegrounds
             if (toBlue) { svc.plannedBlue.Add(n.ID); blueCount++; blueLevel += lvl; if (healer) blueHealers++; }
             else { svc.plannedRed.Add(n.ID); redCount++; redLevel += lvl; if (healer) redHealers++; }
         }
-        Plugin.L.LogInfo($"Battleground plan: blue {blueUsed} players+bots + {svc.plannedBlue.Count - myBots.Count} adventurers, red {redUsed} + {svc.plannedRed.Count}");
+        Plugin.ModLog.LogInfo($"Battleground plan: blue {blueUsed} players+bots + {svc.plannedBlue.Count - myBots.Count} adventurers, red {redUsed} + {svc.plannedRed.Count}");
         return blueCount == size && redCount == size;
     }
 
@@ -1518,7 +1525,7 @@ internal static class Battlegrounds
     public static bool Defeated(CombatEntity e)
     {
         if (!Contains(e)) return false;
-        try { if (!e.Dead) e.EnterBattlegroundDefeat(); } catch { }
+        try { if (!e.Dead) e.EnterBattlegroundDefeat(); } catch (Exception exception) { Safe.Warn("Battleground defeat pose", exception); }
         return true;
     }
 
@@ -1526,7 +1533,7 @@ internal static class Battlegrounds
     public static bool Revive(CombatEntity e)
     {
         if (!Contains(e)) return false;
-        try { if (e.Dead) e.ExitBattlegroundDefeat(e.transform.position); } catch { }
+        try { if (e.Dead) e.ExitBattlegroundDefeat(e.transform.position); } catch (Exception exception) { Safe.Warn("Battleground revive pose", exception); }
         return true;
     }
 }

@@ -23,20 +23,20 @@ public sealed class LiteNetTransport : ITransport
     private readonly EventBasedNetListener _listener = new();
     private readonly NetManager _net;
     private readonly Dictionary<int, NetPeer> _peers = new();
-    private NetPeer _server;
+    private NetPeer? _server;
     private bool _warnedTooBig;
 
     /// <summary>Host only: text returned to LAN discovery probes (game name, player count).</summary>
-    public Func<string> DiscoveryInfo { get; set; }
+    public Func<string>? DiscoveryInfo { get; set; }
 
     /// <summary>Diagnostics (oversized packets...).</summary>
-    public Action<string> Log;
+    public Action<string>? Log;
 
     public bool IsServer { get; }
     public string Description { get; }
-    public event Action<int> Connected;
-    public event Action<int, string> Disconnected;
-    public event Action<int, ReadOnlyMemory<byte>> Received;
+    public event Action<int>? Connected;
+    public event Action<int, string>? Disconnected;
+    public event Action<int, ReadOnlyMemory<byte>>? Received;
 
     private LiteNetTransport(bool server, string description)
     {
@@ -97,7 +97,7 @@ public sealed class LiteNetTransport : ITransport
 
     public void Dispose() => _net.Stop(true);
 
-    private NetPeer PeerOf(int connection)
+    private NetPeer? PeerOf(int connection)
     {
         if (!IsServer) return _server;
         return _peers.TryGetValue(connection, out var peer) ? peer : null;
@@ -147,9 +147,9 @@ public sealed class LiteNetTransport : ITransport
 
     private static string ReasonOf(DisconnectInfo info)
     {
-        bool hasReasonText = info.AdditionalData != null && info.AdditionalData.AvailableBytes > 0;
-        if (!hasReasonText) return info.Reason.ToString();
-        try { return info.AdditionalData.GetString(); }
+        var data = info.AdditionalData;
+        if (data == null || data.AvailableBytes <= 0) return info.Reason.ToString();
+        try { return data.GetString(); }
         catch { return info.Reason.ToString(); }
     }
 

@@ -66,9 +66,9 @@ internal static class EntryIndex
                     }
                 }
             }
-            catch (Exception e) { Plugin.L.LogWarning("Entry index failed: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Entry index failed: " + e.Message); }
         });
-        Plugin.L.LogInfo($"Entry index: {ByEntry.Count} ability/effect visual, animation and sound entries");
+        Plugin.ModLog.LogInfo($"Entry index: {ByEntry.Count} ability/effect visual, animation and sound entries");
     }
 
     private static void AddAll<T>(Source src, int id, int rank, ListKind list, Il2CppSystem.Collections.Generic.List<T> entries)

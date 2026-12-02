@@ -146,7 +146,7 @@ internal static class PlayerSync
         int vCount = visuals != null ? visuals.FxPrewarm.Count : 0;
         byte role = 0;
         // the role chosen in the Dungeon Finder window (DungeonFinderService.Role answers by class, SelectedRole only once queued)
-        try { if (inWorld) role = (byte)BLINK.RPGBuilder.Dungeons.DungeonFinderService.Instance.Data.PreferredRole; } catch { } // what the finder window saves (SavePreferredRole)
+        try { if (inWorld) role = (byte)BLINK.RPGBuilder.Dungeons.DungeonFinderService.Instance.Data.PreferredRole; } catch { /* no finder role */ } // what the finder window saves (SavePreferredRole)
         string sig = $"{charName}|{cls}|{level}|{role}|{scene}|{vSig}|{vMats}|{vCount}";
         if (sig == _infoSignature) return;
         _infoSignature = sig;
@@ -183,7 +183,7 @@ internal static class PlayerSync
             if (cd.WeaponsEquipped != null)
                 foreach (var w in cd.WeaponsEquipped) hash = hash * 31 + (w != null ? w.itemID : 0);
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Player visual signature", exception); }
         return hash;
     }
 }

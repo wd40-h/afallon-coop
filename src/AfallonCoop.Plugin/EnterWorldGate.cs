@@ -27,7 +27,7 @@ internal static class EnterWorldGate
         private static bool Gate(Action enter)
         {
             try { return CoopManager.BeforeEnterWorld(enter); }
-            catch (Exception e) { Plugin.L.LogWarning("Enter world gate: " + e.Message); return true; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Enter world gate: " + e.Message); return true; }
         }
     }
 }

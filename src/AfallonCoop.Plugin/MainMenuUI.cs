@@ -131,7 +131,7 @@ internal static class MainMenuUI
             if (r.position.y < contRow.position.y - 1f)
                 r.position -= new Vector3(0, step, 0);
 
-        Plugin.L.LogInfo($"Main menu: CO-OP added under '{cont.name}', moved {rows.Count(r => r.position.y < contRow.position.y - step)} rows down by {step:0.0}");
+        Plugin.ModLog.LogInfo($"Main menu: CO-OP added under '{cont.name}', moved {rows.Count(r => r.position.y < contRow.position.y - step)} rows down by {step:0.0}");
         return true;
     }
 
@@ -189,7 +189,7 @@ internal static class MainMenuUI
         _page = p;
         if (p == Page.Join)
         {
-            _friends = CoopManager.SteamReady ? SteamPlatform.FriendsHosting() : new();
+            _friends = CoopManager.EnsureSteam() ? SteamPlatform.FriendsHosting() : new();
             CoopManager.StartLanDiscovery();
         }
         Rebuild();
@@ -311,7 +311,7 @@ internal static class MainMenuUI
     private static void BuildHost()
     {
         Title("HOST GAME");
-        bool steam = CoopManager.SteamReady;
+        bool steam = CoopManager.EnsureSteam();
         Btn(steam ? "HOST VIA STEAM" : "STEAM UNAVAILABLE", steam ? () => { CoopManager.PrepareHost(CoopMode.HostSteam); Go(Page.HostCharacter); } : null);
         Line("Your Steam friends see your game in CO-OP > JOIN GAME.", 18, DimColor);
         Gap();
@@ -358,7 +358,7 @@ internal static class MainMenuUI
         Title("JOIN GAME");
         Line("Password (if the host set one)", 20);
         Input("no password", Plugin.CfgJoinPassword.Value, v => Plugin.CfgJoinPassword.Value = v, secret: true);
-        if (CoopManager.SteamReady)
+        if (CoopManager.EnsureSteam())
         {
             Line("Steam friends hosting:", 22);
             if (_friends.Count == 0) Line("none right now", 18, DimColor);

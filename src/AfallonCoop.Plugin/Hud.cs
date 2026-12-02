@@ -33,11 +33,11 @@ internal static class Hud
     /// <summary>A co-op notice: in the world, a line in the game's chat (as its own notices); in the menus, the feed here.</summary>
     public static void Notify(string text)
     {
-        Plugin.L.LogInfo("[HUD] " + text);
+        Plugin.ModLog.LogInfo("[HUD] " + text);
         if (GameInfo.InWorld)
         {
             try { UIEvents.Instance.OnShowChatTextMessage(text); return; }
-            catch (System.Exception e) { Plugin.L.LogWarning("Notice to chat: " + e.Message); }
+            catch (System.Exception e) { Plugin.ModLog.LogWarning("Notice to chat: " + e.Message); }
         }
         Feed.Add((Time.unscaledTime + 8f, text));
         if (Feed.Count > 6) Feed.RemoveAt(0);
@@ -139,7 +139,7 @@ internal static class Hud
                 if (npc != null && (int)npc.npcType == 9 && n.VisibleDistance > 1f) { _nameplateDistance = n.VisibleDistance; break; }
             }
         }
-        catch { }
+        catch { /* nameplates are optional */ }
         return _nameplateDistance;
     }
 

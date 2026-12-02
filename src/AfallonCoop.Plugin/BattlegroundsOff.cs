@@ -11,7 +11,7 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Battlegrounds
 {
-    public const byte Kind = 38;
+    public const byte Kind = (byte)AfallonCoop.Protocol.WorldKind.Battlegrounds;
     public static bool InMatch => false;
     public static bool Contains(CombatEntity e) => false;
     public static string InstanceFor(string scene) => null;

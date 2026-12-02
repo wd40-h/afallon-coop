@@ -24,7 +24,7 @@ public sealed class LoopbackHub
         return client;
     }
 
-    internal LoopbackTransport OpenClient(int id) => _clients.FirstOrDefault(client => client.Id == id && !client.Closed);
+    internal LoopbackTransport? OpenClient(int id) => _clients.FirstOrDefault(client => client.Id == id && !client.Closed);
 
     internal void Drop(LoopbackTransport client, string reason)
     {
@@ -45,9 +45,9 @@ public sealed class LoopbackTransport : ITransport
 
     public bool IsServer { get; }
     public string Description => IsServer ? "loopback host" : $"loopback client {Id}";
-    public event Action<int> Connected;
-    public event Action<int, string> Disconnected;
-    public event Action<int, ReadOnlyMemory<byte>> Received;
+    public event Action<int>? Connected;
+    public event Action<int, string>? Disconnected;
+    public event Action<int, ReadOnlyMemory<byte>>? Received;
 
     internal LoopbackTransport(LoopbackHub hub, bool isServer, int id)
     {

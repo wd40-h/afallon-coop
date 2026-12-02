@@ -16,9 +16,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class WorldRules
 {
-    public const byte Kind = 24;
+    public const byte Kind = (byte)WorldKind.WorldRules;
     private const float SendEvery = 3f;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static float _nextSend;
     private static bool _have, _heroic;
     private static readonly Dictionary<string, float> Modifiers = new();
@@ -50,12 +50,12 @@ internal static class WorldRules
             foreach (var m in WorldModifierManager.modifiers)
                 if (m?.id != null) { float v = WorldModifierManager.GetMultiplier(m.id); if (Mathf.Abs(v - WorldModifierManager.DefaultValue) > 0.0001f) values.Add((m.id, v)); } // the rest: the default
         }
-        catch (Exception e) { Plugin.L.LogWarning("World rules: " + e.Message); return; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("World rules: " + e.Message); return; }
         finally { _reading = false; }
-        W.Reset(); W.U8(Kind); W.U8((byte)(heroic ? 1 : 0)); W.U16((ushort)values.Count);
-        foreach (var (id, v) in values) { W.Str(id); W.F32(v); }
-        W.I32(WorldRandom.HostSeed);
-        s.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8((byte)(heroic ? 1 : 0)); Writer.U16((ushort)values.Count);
+        foreach (var (id, v) in values) { Writer.Str(id); Writer.F32(v); }
+        Writer.I32(WorldRandom.HostSeed);
+        s.SendWorld(Writer.Span);
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -78,15 +78,15 @@ internal static class WorldRules
         _heroic = heroic;
         _have = true;
         if (heroicChanged) OnHeroicChanged(first);
-        foreach (var id in changed) try { WorldModifierManager.ModifierChanged?.Invoke(id, values.TryGetValue(id, out var v) ? v : WorldModifierManager.DefaultValue); } catch { }
-        if (first) Plugin.L.LogInfo($"World rules from the host: heroic {heroic}, {values.Count} modifiers");
+        foreach (var id in changed) try { WorldModifierManager.ModifierChanged?.Invoke(id, values.TryGetValue(id, out var v) ? v : WorldModifierManager.DefaultValue); } catch (Exception exception) { Safe.Warn("World modifier", exception); }
+        if (first) Plugin.ModLog.LogInfo($"World rules from the host: heroic {heroic}, {values.Count} modifiers");
     }
 
     private static void OnHeroicChanged(bool first)
     {
-        try { HeroicTierManager.SyncTierBuff(); } catch (Exception e) { Plugin.L.LogWarning("Heroic buff: " + e.Message); }
-        try { HeroicTierManager.TierChanged?.Invoke(_heroic); } catch { }
-        try { foreach (var c in UnityEngine.Object.FindObjectsOfType<HeroicConsole>()) c.RefreshActiveVisual(_heroic); } catch { }
+        try { HeroicTierManager.SyncTierBuff(); } catch (Exception e) { Plugin.ModLog.LogWarning("Heroic buff: " + e.Message); }
+        try { HeroicTierManager.TierChanged?.Invoke(_heroic); } catch (Exception exception) { Safe.Warn("Heroic tier", exception); }
+        try { foreach (var c in UnityEngine.Object.FindObjectsOfType<HeroicConsole>()) c.RefreshActiveVisual(_heroic); } catch { /* no consoles */ }
         if (!first || _heroic) Hud.Notify(_heroic ? "Heroic mode is on (the host's world)" : "Heroic mode is off (the host's world)");
     }
 
@@ -95,7 +95,7 @@ internal static class WorldRules
         if (!_have) return;
         _have = false;
         Modifiers.Clear();
-        try { HeroicTierManager.SyncTierBuff(); } catch { }
+        try { HeroicTierManager.SyncTierBuff(); } catch (Exception exception) { Safe.Warn("Heroic buff reset", exception); }
     }
 
     public static string Dev() =>

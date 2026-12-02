@@ -49,7 +49,7 @@ public class GroupTests
         foreach (var s in n.All)
         {
             Assert.True(s.InSameGroup(a.LocalId, b.LocalId));
-            Assert.Equal(a.LocalId, s.GroupOf(b.LocalId).Leader);
+            Assert.Equal(a.LocalId, s.GroupOf(b.LocalId)!.Leader);
             Assert.False(s.InSameGroup(a.LocalId, n.Host.LocalId));
         }
     }
@@ -74,7 +74,7 @@ public class GroupTests
         var (a, b) = (n.Clients[0], n.Clients[1]);
         a.ReportBots(2); b.ReportBots(2); n.Pump();
         Join(n, n.Host, a);                          // host + a + 2 bots = 4
-        Assert.Equal(4, n.Host.MyGroup.Size);
+        Assert.Equal(4, n.Host.MyGroup!.Size);
         string notice = "";
         n.Host.GroupNotice += t => notice = t;
         bool asked = false;
@@ -84,7 +84,7 @@ public class GroupTests
         Assert.Contains("companion", notice);
         b.ReportBots(0); n.Pump();
         Join(n, n.Host, b);                          // + b = 5
-        Assert.Equal(5, b.MyGroup.Size);
+        Assert.Equal(5, b.MyGroup!.Size);
         Assert.Equal(0, a.FreeGroupSlots);           // no room for another bot
     }
 
@@ -100,7 +100,7 @@ public class GroupTests
         a.GroupInvite(b.LocalId); n.Pump();
         Assert.Contains("leader", notice);
         n.Host.GroupLeave(); n.Pump();
-        foreach (var s in n.All) Assert.Equal(a.LocalId, s.GroupOf(b.LocalId).Leader);
+        foreach (var s in n.All) Assert.Equal(a.LocalId, s.GroupOf(b.LocalId)!.Leader);
         Assert.Null(n.Host.MyGroup);
     }
 
@@ -126,7 +126,7 @@ public class GroupTests
         Join(n, n.Host, b);
         a.SendLocalState(new AfallonCoop.Protocol.PlayerStateMsg { InWorld = true, SceneHash = 7, PosX = 10, PosY = 2, PosZ = -3 }); n.Pump();
         a.Dispose(); n.Clients.Remove(a); n.Pump();
-        var g = b.MyGroup;
+        var g = b.MyGroup!;
         Assert.Equal(3, g.Members.Count);
         Assert.False(g.Members[1].Online); // a's place, second, waits for them
         Assert.Equal(new byte[] { n.Host.LocalId, b.LocalId }, g.Players);
@@ -135,7 +135,7 @@ public class GroupTests
         (int scene, float x)? returnTo = null;
         back.ReturnRequested += (sc, x, y, z) => returnTo = (sc, x);
         n.Clients.Add(back); n.Pump();
-        g = b.MyGroup;
+        g = b.MyGroup!;
         Assert.True(g.Members[1].Online);
         Assert.Equal(back.LocalId, g.Members[1].Id);
         Assert.True(back.InSameGroup(back.LocalId, n.Host.LocalId));
@@ -150,8 +150,8 @@ public class GroupTests
         Join(n, a, b);
         Join(n, a, n.Host);
         a.Dispose(); n.Clients.Remove(a); n.Pump();
-        Assert.Equal(b.LocalId, n.Host.MyGroup.Leader);
-        Assert.Equal(3, n.Host.MyGroup.Members.Count);
+        Assert.Equal(b.LocalId, n.Host.MyGroup!.Leader);
+        Assert.Equal(3, n.Host.MyGroup!.Members.Count);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public class GroupTests
         var a = n.Clients[0];
         Join(n, n.Host, a);
         n.Host.GroupPromote(a.LocalId); n.Pump();
-        foreach (var s in n.All) Assert.Equal(a.LocalId, s.MyGroup.Leader);
+        foreach (var s in n.All) Assert.Equal(a.LocalId, s.MyGroup!.Leader);
     }
 
     [Fact]

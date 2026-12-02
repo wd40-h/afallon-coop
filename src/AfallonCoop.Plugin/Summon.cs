@@ -14,9 +14,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class Summon
 {
-    public const byte Kind = 17;
+    public const byte Kind = (byte)WorldKind.Summon;
     private const byte OpSummon = 1, OpWhere = 2, OpHere = 3;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     /// <summary>A player of this session (a group member, a friend): the summoned one still says yes or no.</summary>
     private static bool InMyGroup(byte player)
@@ -49,13 +49,13 @@ internal static class Summon
         return false;
     }
 
-    private static void Header(byte op, byte to) { W.Reset(); W.U8(Kind); W.U8(op); W.U8(to); }
+    private static void Header(byte op, byte to) { Writer.Reset(); Writer.U8(Kind); Writer.U8(op); Writer.U8(to); }
 
     private static void WriteHere()
     {
         var me = GameInfo.Player;
         var p = me != null ? me.transform.position : Vector3.zero;
-        W.Str(Dungeons.Place); W.F32(p.x); W.F32(p.y); W.F32(p.z);
+        Writer.Str(Dungeons.Place); Writer.F32(p.x); Writer.F32(p.y); Writer.F32(p.z);
     }
 
     /// <summary>Ask a member to come here.</summary>
@@ -65,7 +65,7 @@ internal static class Summon
         if (!CanTeleport(player, out var why) || !InstanceAllows(Dungeons.Place, "you are", out why))
         { Hud.Notify("Cannot summon: " + why); return; }
         Header(OpSummon, player); WriteHere();
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
         Hud.Notify($"Summoning {Groups.Name(player)}...");
     }
 
@@ -78,7 +78,7 @@ internal static class Summon
         if (!CanTeleport(player, out var why) || !InstanceAllows(place, $"{Groups.Name(player)} is", out why))
         { Hud.Notify("Cannot travel: " + why); return; }
         Header(OpWhere, player);
-        CoopManager.Session.SendWorld(W.Span);
+        CoopManager.Session.SendWorld(Writer.Span);
         _travel = (player, Time.unscaledTime);
     }
 
@@ -106,7 +106,7 @@ internal static class Summon
             case OpWhere:
                 if (GameInfo.Player == null || GameInfo.PlayerDead) return; // do not invite anyone to a corpse
                 Header(OpHere, from); WriteHere();
-                s.SendWorld(W.Span);
+                s.SendWorld(Writer.Span);
                 break;
             case OpHere:
             {
@@ -137,7 +137,7 @@ internal static class Summon
         // The state can have changed since the request: the dead do not move and are not a destination.
         if (!CanTeleport(other, out var why) || !InstanceAllows(place, $"{Groups.Name(other)} is", out why))
         { Hud.Notify("Cannot travel: " + why); return; }
-        Plugin.L.LogInfo($"Summon: to {who} at '{place}' {pos}");
+        Plugin.ModLog.LogInfo($"Summon: to {who} at '{place}' {pos}");
         if (!Dungeons.GoTo(place, pos)) Hud.Notify($"Cannot get to {who} from here");
     }
 }

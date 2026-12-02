@@ -45,7 +45,7 @@ public class MotionTests
         rm.Add(S(1, 0.9, 1), 1.06);
         rm.Add(S(2, 1.0, 2), 1.07);
         Assert.Equal(1, rm.Count);
-        Assert.Equal(2u, rm.Latest.Seq);
+        Assert.Equal(2u, rm.Latest!.Seq);
     }
 
     [Fact]

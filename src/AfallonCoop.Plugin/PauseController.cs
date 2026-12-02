@@ -122,9 +122,9 @@ internal static class PauseController
             _infoButton = EscRow(row, "AfCoop_CoopInfo", 2, () => CoopInfoPanel.Open(_options.transform, row.gameObject));
             UiKit.SetLabel(_infoButton.gameObject, "CO-OP INFO");
             _escButtonFor = _options.Pointer;
-            Plugin.L.LogInfo($"Esc menu: co-op buttons added (template '{template.name}')");
+            Plugin.ModLog.LogInfo($"Esc menu: co-op buttons added (template '{template.name}')");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Esc menu button failed: " + e.Message); _escButtonFor = _options.Pointer; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Esc menu button failed: " + e.Message); _escButtonFor = _options.Pointer; }
     }
 
     /// <summary>A copy of the menu's lowest row, <paramref name="n"/> rows below it.</summary>
@@ -168,9 +168,9 @@ internal static class PauseController
         {
             var o = _options != null ? _options : Object.FindObjectOfType<OptionsPanel>();
             if (o != null) o.BackToMainMenu();
-            else Plugin.L.LogWarning("Back to main menu: no options panel");
+            else Plugin.ModLog.LogWarning("Back to main menu: no options panel");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Back to main menu: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Back to main menu: " + e.Message); }
     }
 
     private static bool Pressed(Func<Keyboard, UnityEngine.InputSystem.Controls.KeyControl> key)

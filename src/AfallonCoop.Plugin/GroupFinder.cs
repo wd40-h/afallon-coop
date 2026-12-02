@@ -131,7 +131,7 @@ internal static class GroupFinder
             foreach (var id in f.planned)
                 if (npcs.TryGetValue(id, out var npc)) seats.Add(new Seat(DungeonFinderRules.RoleOf(npc), npc.entryDisplayName ?? "", true));
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Group finder roster", exception); }
         foreach (var id in Group.Players)
         {
             if (id == s.LocalId) continue;
@@ -184,7 +184,7 @@ internal static class GroupFinder
         float seconds = f.SecondsRemaining;
         bool random = f.RandomQueue;
         Cast(MsgInvite, w => { w.Write(d.ID); w.Write(seconds); w.Write(random); });
-        Plugin.L.LogInfo($"Group finder: group invited to dungeon #{d.ID} ({seconds:0} s)");
+        Plugin.ModLog.LogInfo($"Group finder: group invited to dungeon #{d.ID} ({seconds:0} s)");
     }
 
     private static void OnMessage(byte from, byte[] data)
@@ -225,7 +225,7 @@ internal static class GroupFinder
                 case MsgTakeBots: ReceiveBots(from, r); break;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group finder: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group finder: " + e.Message); }
     }
 
     // ---------------- bots when someone leaves the dungeon ----------------
@@ -255,7 +255,7 @@ internal static class GroupFinder
     {
         var list = new List<BLINK.RPGBuilder.Combat.MobCombatEntity>();
         var ids = new HashSet<int>(HeldFrom.Keys);
-        try { var run = Finder?.Run; if (run?.AddedNPCs != null) foreach (var id in run.AddedNPCs) ids.Add(id); } catch { }
+        try { var run = Finder?.Run; if (run?.AddedNPCs != null) foreach (var id in run.AddedNPCs) ids.Add(id); } catch { /* no finder run */ }
         var pets = GameInfo.Player?.GetCurrentPets();
         if (pets == null || ids.Count == 0) return list;
         foreach (var p in pets)
@@ -280,9 +280,9 @@ internal static class GroupFinder
         {
             int id = b.GetNPCData().ID;
             HeldFrom.Remove(id);
-            try { run?.AddedNPCs?.Remove(id); } catch { }
+            try { run?.AddedNPCs?.Remove(id); } catch (Exception exception) { Safe.Warn("Group finder bots", exception); }
         }
-        Plugin.L.LogInfo($"Group finder: {bots.Count} bots stay with {Groups.Name(to.Value)}");
+        Plugin.ModLog.LogInfo($"Group finder: {bots.Count} bots stay with {Groups.Name(to.Value)}");
         Hud.Notify($"Your group's bots stay with {Groups.Name(to.Value)}");
         return true;
     }
@@ -296,7 +296,7 @@ internal static class GroupFinder
             var armor = new List<int>(); var weapons = new List<int>(); var slots = new List<int>(); var ad = new List<int>(); var wd = new List<int>();
             MobSync.ReadGear(b, armor, weapons, slots, ad, wd);
             uint target = 0;
-            try { var t = b.GetTarget(); if (t != null && !t.Dead) target = MobSync.SyncedId(t); } catch { } // the mob it fights
+            try { var t = b.GetTarget(); if (t != null && !t.Dead) target = MobSync.SyncedId(t); } catch { /* no target */ } // the mob it fights
             data.Add((b.GetNPCData().ID, origin(b), b.transform.position, b.transform.eulerAngles.y, armor, slots, ad.ConvertAll(ItemBytes), weapons, wd.ConvertAll(ItemBytes), target));
         }
         Cast(MsgTakeBots, w =>
@@ -328,7 +328,7 @@ internal static class GroupFinder
             ItemData.Read(bytes, id);
             return id;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Bot item data: " + e.Message); return -1; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Bot item data: " + e.Message); return -1; }
     }
 
     private static void ReceiveBots(byte from, BinaryReader r)
@@ -368,7 +368,7 @@ internal static class GroupFinder
         if (joined > 0)
         {
             _receivedAt = Time.unscaledTime;
-            Plugin.L.LogInfo($"Group finder: {joined} bots from {Groups.Name(from)}");
+            Plugin.ModLog.LogInfo($"Group finder: {joined} bots from {Groups.Name(from)}");
             Hud.Notify(joined == 1 ? "A group bot joins you" : $"{joined} group bots join you");
         }
     }
@@ -399,7 +399,7 @@ internal static class GroupFinder
                 HeldFrom.Remove(b.GetNPCData().ID);
                 Returning.Add((b, origin, Time.unscaledTime + 4f));
             }
-            Plugin.L.LogInfo($"Group finder: {kv.Value.Count} bots back to {Groups.Name(origin)}");
+            Plugin.ModLog.LogInfo($"Group finder: {kv.Value.Count} bots back to {Groups.Name(origin)}");
         }
     }
 
@@ -415,7 +415,7 @@ internal static class GroupFinder
         {
             var (bot, target, until) = Engage[i];
             var mob = bot != null && !bot.WasCollected ? MobSync.EntityOf(target) : null;
-            if (mob != null && !mob.Dead) { try { bot.SetTarget(mob); } catch { } }
+            if (mob != null && !mob.Dead) { try { bot.SetTarget(mob); } catch (Exception exception) { Safe.Warn("Group bot engage", exception); } }
             else if (Time.unscaledTime < until && bot != null && !bot.WasCollected) continue;
             Engage.RemoveAt(i);
         }
@@ -463,7 +463,7 @@ internal static class GroupFinder
         f.Phase = FinderPhase.Invitation;
         _memberInvite = true;
         _roster.Clear();
-        Plugin.L.LogInfo($"Group finder: invited to '{dungeon.entryName}' ({seconds:0} s)");
+        Plugin.ModLog.LogInfo($"Group finder: invited to '{dungeon.entryName}' ({seconds:0} s)");
     }
 
     private static void Go(int dungeonId)
@@ -554,7 +554,7 @@ internal static class GroupFinder
         [HarmonyPatch(typeof(DungeonFinderService), "DismissAdded")]
         private static void BeforeDismiss()
         {
-            try { HandOff(); } catch (Exception e) { Plugin.L.LogWarning("Group finder hand-off: " + e.Message); }
+            try { HandOff(); } catch (Exception e) { Plugin.ModLog.LogWarning("Group finder hand-off: " + e.Message); }
         }
 
         /// <summary>Bots held outside a run of one's own leave with the scene too: same hand-over, or the game's dismissal.</summary>
@@ -568,7 +568,7 @@ internal static class GroupFinder
                 foreach (var b in MyGroupBots()) if (HeldFrom.ContainsKey(b.GetNPCData().ID)) DungeonFinderService.Dismiss(b);
                 HeldFrom.Clear();
             }
-            catch (Exception e) { Plugin.L.LogWarning("Group finder hand-off: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Group finder hand-off: " + e.Message); }
         }
 
         /// <summary>The window as a ready check; drawn after the game's own update of it.</summary>

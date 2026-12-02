@@ -47,9 +47,9 @@ internal static class WorldRandom
         foreach (var a in Rolled.ToArray())
         {
             try { a.Start(); n++; } // the game's own roll, seeded by the patch
-            catch (Exception e) { Plugin.L.LogWarning("World random: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("World random: " + e.Message); }
         }
-        Plugin.L.LogInfo($"World random: seed {_seed}, {n} rolled again");
+        Plugin.ModLog.LogInfo($"World random: seed {_seed}, {n} rolled again");
     }
 
     private static string Path(Transform t)

@@ -36,7 +36,7 @@ internal static class FxSync
     {
         EntryIndex.BuildIfNeeded();
         if (!EntryIndex.TryGet(entry, out var r)) return false;
-        Begin(Kind.DbEntry); r.Write(W);
+        Begin(Kind.DbEntry); r.Write(Writer);
         Send();
         return true;
     }
@@ -46,7 +46,7 @@ internal static class FxSync
     public static void Install(Harmony h)
     {
         h.PatchAll(typeof(Patches));
-        Plugin.L.LogInfo("Fx sync installed");
+        Plugin.ModLog.LogInfo("Fx sync installed");
     }
 
     internal static bool IsLocal(CombatEntity e)
@@ -88,19 +88,19 @@ internal static class FxSync
 
     private static void Begin(Kind kind)
     {
-        W.Reset();
-        if (_srcMob != 0) { W.U8((byte)Kind.MobSource); W.U32(_srcMob); }
-        else if (_onPlayer >= 0) { W.U8((byte)Kind.OnPlayer); W.U8((byte)_onPlayer); }
-        W.U8((byte)kind);
+        Writer.Reset();
+        if (_srcMob != 0) { Writer.U8((byte)Kind.MobSource); Writer.U32(_srcMob); }
+        else if (_onPlayer >= 0) { Writer.U8((byte)Kind.OnPlayer); Writer.U8((byte)_onPlayer); }
+        Writer.U8((byte)kind);
     }
 
     // ---------------- capture (owner side) ----------------
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private static void Send()
     {
-        CoopManager.Session.SendFx(W.Span);
+        CoopManager.Session.SendFx(Writer.Span);
         Prof.Count("fx.sent");
         Sent++;
     }
@@ -111,13 +111,13 @@ internal static class FxSync
         if (TrySendDbEntry(v)) return;
         AssetIndex.BuildIfNeeded();
         Begin(Kind.Vfx);
-        AssetIndex.Effects.Write(W, v.Template);
-        W.Bool(v.UseNodeSocket && v.NodeSocket != null);
-        if (v.UseNodeSocket && v.NodeSocket != null) AssetIndex.Sockets.Write(W, v.NodeSocket);
-        W.Bool(v.ParentedToCaster);
-        W.F32(v.PositionOffset.x); W.F32(v.PositionOffset.y); W.F32(v.PositionOffset.z);
-        W.F32(v.Scale.x); W.F32(v.Scale.y); W.F32(v.Scale.z);
-        W.Bool(v.Endless); W.F32(v.Duration); W.F32(v.Delay);
+        AssetIndex.Effects.Write(Writer, v.Template);
+        Writer.Bool(v.UseNodeSocket && v.NodeSocket != null);
+        if (v.UseNodeSocket && v.NodeSocket != null) AssetIndex.Sockets.Write(Writer, v.NodeSocket);
+        Writer.Bool(v.ParentedToCaster);
+        Writer.F32(v.PositionOffset.x); Writer.F32(v.PositionOffset.y); Writer.F32(v.PositionOffset.z);
+        Writer.F32(v.Scale.x); Writer.F32(v.Scale.y); Writer.F32(v.Scale.z);
+        Writer.Bool(v.Endless); Writer.F32(v.Duration); Writer.F32(v.Delay);
         Send();
     }
 
@@ -127,9 +127,9 @@ internal static class FxSync
         if (TrySendDbEntry(a)) return;
         AssetIndex.BuildIfNeeded();
         Begin(Kind.Anim);
-        AssetIndex.Animations.Write(W, a.Template);
-        W.F32(a.Delay); W.Bool(a.ShowWeapons); W.F32(a.ShowWeaponsDuration);
-        W.Bool(a.ModifySpeed); W.Str(a.SpeedParameterName ?? ""); W.F32(a.ModifierSpeed);
+        AssetIndex.Animations.Write(Writer, a.Template);
+        Writer.F32(a.Delay); Writer.Bool(a.ShowWeapons); Writer.F32(a.ShowWeaponsDuration);
+        Writer.Bool(a.ModifySpeed); Writer.Str(a.SpeedParameterName ?? ""); Writer.F32(a.ModifierSpeed);
         Send();
     }
 
@@ -139,8 +139,8 @@ internal static class FxSync
         if (TrySendDbEntry(s)) return;
         AssetIndex.BuildIfNeeded();
         Begin(Kind.Sound);
-        AssetIndex.Sounds.Write(W, s.Template);
-        W.F32(s.Delay); W.Bool(s.Parented);
+        AssetIndex.Sounds.Write(Writer, s.Template);
+        Writer.F32(s.Delay); Writer.Bool(s.Parented);
         Send();
     }
 
@@ -148,7 +148,7 @@ internal static class FxSync
     {
         if (t == null) return;
         AssetIndex.BuildIfNeeded();
-        Begin(Kind.AnimTemplate); AssetIndex.Animations.Write(W, t);
+        Begin(Kind.AnimTemplate); AssetIndex.Animations.Write(Writer, t);
         Send();
     }
 
@@ -156,7 +156,7 @@ internal static class FxSync
     {
         if (t == null) return;
         AssetIndex.BuildIfNeeded();
-        Begin(Kind.SoundTemplate); AssetIndex.Sounds.Write(W, t);
+        Begin(Kind.SoundTemplate); AssetIndex.Sounds.Write(Writer, t);
         Send();
     }
 
@@ -167,7 +167,7 @@ internal static class FxSync
         if (kind != Kind.HandCastStop)
         {
             int rankIndex = ability?.ranks != null && rank != null ? ability.ranks.IndexOf(rank) : -1;
-            W.I32(ability != null ? ability.ID : -1); W.I32(rankIndex); W.F32(castDuration);
+            Writer.I32(ability != null ? ability.ID : -1); Writer.I32(rankIndex); Writer.F32(castDuration);
         }
         Send();
     }
@@ -176,7 +176,7 @@ internal static class FxSync
     public static void SendMobAbility(CombatEntity mob, int abilityId, int rankIndex, byte targetKind, uint targetId)
     {
         if (!Source(mob) || _srcMob == 0) return;
-        Begin(Kind.MobAbility); W.I32(abilityId); W.I32(rankIndex); W.U8(targetKind); W.U32(targetId);
+        Begin(Kind.MobAbility); Writer.I32(abilityId); Writer.I32(rankIndex); Writer.U8(targetKind); Writer.U32(targetId);
         Send();
     }
 
@@ -265,7 +265,7 @@ internal static class FxSync
     {
         if (Time.unscaledTime - _lastLog < 2f) return;
         _lastLog = Time.unscaledTime;
-        Plugin.L.LogWarning("Fx: " + e.Message);
+        Plugin.ModLog.LogWarning("Fx: " + e.Message);
     }
 
     // ---------------- replay (receiving side) ----------------

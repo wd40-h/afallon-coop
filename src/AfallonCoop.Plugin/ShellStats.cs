@@ -17,10 +17,10 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class ShellStats
 {
-    public const byte Kind = 39;
+    public const byte Kind = (byte)WorldKind.ShellStats;
     private const float SendEvery = 0.25f, FullEvery = 5f, EnforceEvery = 0.2f;
 
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static readonly Dictionary<int, (float cur, float min, float max)> Sent = new();
     private static float _nextSend, _nextFull, _nextEnforce;
 
@@ -41,8 +41,8 @@ internal static class ShellStats
         if (me == null) return;
         if (full) { _nextFull = Time.unscaledTime + FullEvery; Sent.Clear(); }
         int health = MobSync.HealthStat;
-        W.Reset(); W.U8(Kind);
-        int countAt = W.Length; W.U16(0);
+        Writer.Reset(); Writer.U8(Kind);
+        int countAt = Writer.Length; Writer.U16(0);
         ushort n = 0;
         try
         {
@@ -53,14 +53,14 @@ internal static class ShellStats
                 var v = (st.currentValue, st.currentMinValue, st.currentMaxValue);
                 if (Sent.TryGetValue(kv.Key, out var was) && Same(was, v)) continue;
                 Sent[kv.Key] = v;
-                W.I32(kv.Key); W.F32(v.currentValue); W.F32(v.currentMinValue); W.F32(v.currentMaxValue);
+                Writer.I32(kv.Key); Writer.F32(v.currentValue); Writer.F32(v.currentMinValue); Writer.F32(v.currentMaxValue);
                 n++;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Shell stats: " + e.Message); return; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Shell stats: " + e.Message); return; }
         if (n == 0) return;
-        W.PatchU16(countAt, n);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.PatchU16(countAt, n);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static bool Same((float cur, float min, float max) a, (float cur, float min, float max) b) =>
@@ -120,7 +120,7 @@ internal static class ShellStats
                 if (!Same((st.currentValue, st.currentMinValue, st.currentMaxValue), kv.Value)) differ++;
             }
         }
-        catch { }
+        catch { /* a diagnostic */ }
         return $"#{player}: {map.Count} stats received, shell {(shell != null ? "here" : "absent")}, {differ} differ, {missing} missing on the shell";
     }
 }

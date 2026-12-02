@@ -20,9 +20,9 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class MeterSync
 {
-    public const byte Kind = 21;
+    public const byte Kind = (byte)WorldKind.Meter;
     private const float SendEvery = 0.25f;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
     private static readonly Dictionary<uint, (float dmg, float heal)> Pending = new(); // 0 = my player, else my bot's net id
     private static float _nextSend;
     private static bool _applying, _ending;
@@ -38,7 +38,7 @@ internal static class MeterSync
             if (_meter == null && Time.unscaledTime >= _nextFind) // throttled: no scene scan per frame when absent
             {
                 _nextFind = Time.unscaledTime + 2f;
-                try { _meter = UnityEngine.Object.FindObjectOfType<DPSMeterManager>(true); } catch { }
+                try { _meter = UnityEngine.Object.FindObjectOfType<DPSMeterManager>(true); } catch { /* no meter yet */ }
             }
             return _meter;
         }
@@ -70,11 +70,11 @@ internal static class MeterSync
         var s = CoopManager.Session;
         if (s?.MyGroup == null) { Pending.Clear(); return; }
         float elapsed = m != null && m.isTracking ? Time.time - m.combatStartTime : 0f; // how long the encounter runs here
-        W.Reset(); W.U8(Kind); W.F32(elapsed); W.U8((byte)Math.Min(Pending.Count, 255));
+        Writer.Reset(); Writer.U8(Kind); Writer.F32(elapsed); Writer.U8((byte)Math.Min(Pending.Count, 255));
         int n = 0;
-        foreach (var kv in Pending) { if (n++ >= 255) break; W.U32(kv.Key); W.F32(kv.Value.dmg); W.F32(kv.Value.heal); }
+        foreach (var kv in Pending) { if (n++ >= 255) break; Writer.U32(kv.Key); Writer.F32(kv.Value.dmg); Writer.F32(kv.Value.heal); }
         Pending.Clear();
-        s.SendWorld(W.Span);
+        s.SendWorld(Writer.Span);
     }
 
     public static void Receive(byte from, ref NetReader r)
@@ -107,7 +107,7 @@ internal static class MeterSync
                 if (dmg > 0f) meter.AddAmount(e, dmg, false);
                 if (heal > 0f) meter.AddAmount(e, heal, true);
             }
-            catch (Exception ex) { Plugin.L.LogWarning("Meter sync: " + ex.Message); }
+            catch (Exception ex) { Plugin.ModLog.LogWarning("Meter sync: " + ex.Message); }
             finally { _applying = false; }
         }
     }
@@ -118,8 +118,8 @@ internal static class MeterSync
     {
         var me = GameInfo.Player;
         if (me == null) return;
-        Plugin.L.LogInfo("Meter: the group fights, encounter started");
-        try { m.OnCombatEntered(me); } catch (Exception e) { Plugin.L.LogWarning("Meter encounter: " + e.Message); }
+        Plugin.ModLog.LogInfo("Meter: the group fights, encounter started");
+        try { m.OnCombatEntered(me); } catch (Exception e) { Plugin.ModLog.LogWarning("Meter encounter: " + e.Message); }
         EnsureRows();
     }
 
@@ -131,7 +131,7 @@ internal static class MeterSync
         if (m == null || me == null || !m.isTracking || me.InCombat || GroupFighting) return;
         if (CoopManager.Session?.MyGroup == null) return;
         _ending = true;
-        try { m.OnCombatExited(me); } catch { }
+        try { m.OnCombatExited(me); } catch { /* the meter may be gone */ }
         finally { _ending = false; }
     }
 
@@ -152,14 +152,14 @@ internal static class MeterSync
             if (shell != null && !have.Contains(shell.Pointer)) add.Add(shell);
             foreach (var pet in MobSync.PetCopiesOf(id))
             {
-                bool bot = false; try { bot = (int)pet.GetNPCData().npcType == 9; } catch { }
+                bool bot = false; try { bot = (int)pet.GetNPCData().npcType == 9; } catch { /* no NPC data */ }
                 if (bot && !have.Contains(pet.Pointer)) add.Add(pet);
             }
         }
         if (add.Count == 0) return;
         _applying = true;
         try { foreach (var e in add) m.AddAmount(e, 0f, false); } // the game's own row, at zero
-        catch (Exception ex) { Plugin.L.LogWarning("Meter rows: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Meter rows: " + ex.Message); }
         finally { _applying = false; }
     }
 
@@ -184,7 +184,7 @@ internal static class MeterSync
                 }
             }
         }
-        catch { }
+        catch { /* the icon is optional */ }
     }
 
     public static void Install(Harmony h) => h.PatchAll(typeof(Patches));
@@ -196,7 +196,7 @@ internal static class MeterSync
         [HarmonyPatch(typeof(DPSMeterManager), nameof(DPSMeterManager.CreateEntry))]
         private static void Created(DPSMeterManager __instance, DPSMeterManager.DPSEntry __result)
         {
-            try { PlayerRow(__instance, __result); } catch { }
+            try { PlayerRow(__instance, __result); } catch { /* the row redraws on its own */ }
         }
 
         /// <summary>The local player entering combat during the group's encounter does not restart it.</summary>
@@ -214,19 +214,19 @@ internal static class MeterSync
         [HarmonyPatch(typeof(DPSMeterManager), nameof(DPSMeterManager.UpdateDisplay))]
         private static void Redrawn(DPSMeterManager __instance)
         {
-            try { if (__instance.activeEntries != null) foreach (var e in __instance.activeEntries) PlayerRow(__instance, e); } catch { }
+            try { if (__instance.activeEntries != null) foreach (var e in __instance.activeEntries) PlayerRow(__instance, e); } catch { /* the row redraws on its own */ }
         }
 
         /// <summary>Rows made when an encounter starts: the group's too.</summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DPSMeterManager), nameof(DPSMeterManager.BuildEntries))]
-        private static void Built() { try { EnsureRows(); } catch { } }
+        private static void Built() { try { EnsureRows(); } catch { /* the rows rebuild on their own */ } }
 
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DPSMeterManager), nameof(DPSMeterManager.AddAmount))]
         private static void Added(DPSMeterManager __instance, CombatEntity __0, float __1, bool __2)
         {
-            try { _meter = __instance; Counted(__0, __1, __2); } catch { }
+            try { _meter = __instance; Counted(__0, __1, __2); } catch { /* the meter redraws on its own */ }
         }
     }
 }

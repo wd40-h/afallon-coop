@@ -93,7 +93,7 @@ internal static class GameInfo
             var mod = p.GetComponentInChildren<CharacterAppearanceModifier>(true);
             if (mod != null) info.Appearance = mod.Serialize() ?? "";
         }
-        catch (Exception e) { Plugin.L.LogWarning("Appearance serialize failed: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Appearance serialize failed: " + e.Message); }
         try
         {
             var items = BLINK.RPGBuilder.Managers.GameDatabase.Instance.GetItems();
@@ -104,11 +104,11 @@ internal static class GameInfo
                 foreach (var w in cd.WeaponsEquipped)
                     info.Weapons.Add(w != null ? w.itemID : 0);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Equipment read failed: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Equipment read failed: " + e.Message); }
         try { info.FxPrewarm = FxPrewarm.LocalAbilityIds(); }
-        catch (Exception e) { Plugin.L.LogWarning("Prewarm ids failed: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Prewarm ids failed: " + e.Message); }
         try { info.Materials = MaterialSnapshot.Capture(PlayerAnimator != null ? PlayerAnimator.transform : p.transform); }
-        catch (Exception e) { Plugin.L.LogWarning("Material snapshot failed: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Material snapshot failed: " + e.Message); }
     }
 
     /// <summary>
@@ -180,7 +180,7 @@ internal static class GameInfo
             combatControllerKey = pick.CombatAnimatorControllerKey;
             return pick.PrefabKey;
         }
-        catch (Exception e) { Plugin.L.LogWarning("Race lookup failed: " + e.Message); return null; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Race lookup failed: " + e.Message); return null; }
     }
 
     public static void TeleportPlayer(Vector3 pos)
@@ -190,7 +190,7 @@ internal static class GameInfo
         try { p.controllerEssentials.TeleportToTarget(pos); }
         catch (Exception e)
         {
-            Plugin.L.LogWarning("TeleportToTarget failed, moving transform directly: " + e.Message);
+            Plugin.ModLog.LogWarning("TeleportToTarget failed, moving transform directly: " + e.Message);
             p.transform.position = pos;
         }
     }

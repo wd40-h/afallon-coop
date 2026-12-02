@@ -28,11 +28,11 @@ public sealed class ConditionedTransport : ITransport
 
     public bool IsServer => _inner.IsServer;
     public string Description => Conditions.Active ? $"{_inner.Description} [sim {Conditions}]" : _inner.Description;
-    public event Action<int> Connected;
-    public event Action<int, string> Disconnected;
-    public event Action<int, ReadOnlyMemory<byte>> Received;
+    public event Action<int>? Connected;
+    public event Action<int, string>? Disconnected;
+    public event Action<int, ReadOnlyMemory<byte>>? Received;
 
-    public ConditionedTransport(ITransport inner, Func<double> clock = null, int seed = 1)
+    public ConditionedTransport(ITransport inner, Func<double>? clock = null, int seed = 1)
     {
         _inner = inner;
         _clock = clock ?? StopwatchClock();

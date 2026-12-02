@@ -56,13 +56,13 @@ internal static class Dungeons
         if (match != null)
         {
             _instance = match; _place = PlaceName.Of(scene, _instance);
-            Plugin.L.LogInfo($"Battleground '{scene}': instance {_instance}");
+            Plugin.ModLog.LogInfo($"Battleground '{scene}': instance {_instance}");
             return;
         }
         _instance = IsDungeonScene(scene) ? InstanceForMe() : "";
         _place = PlaceName.Of(scene, _instance);
         if (_instance.Length > 0 && _outsideScene.Length > 0) SaveEntrance(scene, _outsideScene, _outsidePos);
-        if (_instance.Length > 0) Plugin.L.LogInfo($"Dungeon '{scene}': instance {_instance}");
+        if (_instance.Length > 0) Plugin.ModLog.LogInfo($"Dungeon '{scene}': instance {_instance}");
     }
 
     // ---------------- back from a disconnect into a finished run ----------------
@@ -88,7 +88,7 @@ internal static class Dungeons
         if (_arrivedAt < 0f || Time.unscaledTime - _arrivedAt < StrandedCheckAfter) return;
         _arrivedAt = -1f;
         try { LeaveIfRunIsOver(); }
-        catch (Exception e) { Plugin.L.LogWarning("Dungeon check: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Dungeon check: " + e.Message); }
     }
 
     private static void LeaveIfRunIsOver()
@@ -100,7 +100,7 @@ internal static class Dungeons
         string place = Place;
         foreach (var id in g.Players)
             if (id != s.LocalId && s.Players.TryGetValue(id, out var p) && p.Scene == place) return; // the group is still in there
-        Plugin.L.LogInfo($"Dungeon '{place}': the group's run is over, leaving");
+        Plugin.ModLog.LogInfo($"Dungeon '{place}': the group's run is over, leaving");
         Hud.Notify("Your group has left this dungeon: back to where you entered");
         _leftScene = GameInfo.SceneName;
         _leftAt = Time.unscaledTime;
@@ -146,7 +146,7 @@ internal static class Dungeons
             lines.Add(string.Join("	", CharacterKey, dungeon, fromScene, pos.x.ToString(inv), pos.y.ToString(inv), pos.z.ToString(inv)));
             System.IO.File.WriteAllLines(EntranceFile, lines);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Dungeon entrance: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Dungeon entrance: " + e.Message); }
     }
 
     private static bool LoadEntrance(string dungeon, out string scene, out Vector3 pos)
@@ -165,7 +165,7 @@ internal static class Dungeons
                 return true;
             }
         }
-        catch (Exception e) { Plugin.L.LogWarning("Dungeon entrance: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Dungeon entrance: " + e.Message); }
         return false;
     }
 
@@ -207,7 +207,7 @@ internal static class Dungeons
             if (entry.SavedTransforms == null || entry.DestroyedObjects == null) return; // not as the game makes them: the teleport after arrival does it
             scenes.Add(entry);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Arrival spot: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Arrival spot: " + e.Message); }
     }
 
     /// <summary>Arrived in the entrance's scene: to the spot by the entrance once the game has placed the character.</summary>
@@ -229,7 +229,7 @@ internal static class Dungeons
             var es = RPGBuilderUtilities.GetGameSceneFromName(entranceScene);
             if (es != null)
             {
-                Plugin.L.LogInfo($"Dungeon: no run to leave by, to its entrance in '{entranceScene}'");
+                Plugin.ModLog.LogInfo($"Dungeon: no run to leave by, to its entrance in '{entranceScene}'");
                 _toEntrance = (entranceScene, entrancePos, -1f, "Back at the dungeon's entrance");
                 ArriveAt(es.ID, entranceScene, entrancePos);
                 LoadingScreenManager.Instance.LoadGameScene(es.ID);
@@ -246,7 +246,7 @@ internal static class Dungeons
                 if (IsDungeonScene(scene)) continue;
                 var gs = RPGBuilderUtilities.GetGameSceneFromName(scene);
                 if (gs == null) continue;
-                Plugin.L.LogInfo($"Dungeon: no run to leave by, to the group's scene '{scene}'");
+                Plugin.ModLog.LogInfo($"Dungeon: no run to leave by, to the group's scene '{scene}'");
                 LoadingScreenManager.Instance.LoadGameScene(gs.ID);
                 return;
             }
@@ -272,7 +272,7 @@ internal static class Dungeons
     public static bool IsDungeonScene(string scene)
     {
         if (string.IsNullOrEmpty(scene)) return false;
-        try { if (BLINK.RPGBuilder.Challenges.ChallengeStoneParty.IsChallengeScene(scene)) return true; } catch { }
+        try { if (BLINK.RPGBuilder.Challenges.ChallengeStoneParty.IsChallengeScene(scene)) return true; } catch { /* not a challenge scene */ }
         if (_dungeonIds == null)
         {
             try
@@ -283,7 +283,7 @@ internal static class Dungeons
                 foreach (var d in finder.Dungeons) if (d != null) ids.Add(d.ID);
                 _dungeonIds = ids;
             }
-            catch (Exception e) { Plugin.L.LogWarning("Dungeon list: " + e.Message); return false; }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Dungeon list: " + e.Message); return false; }
         }
         try { var gs = RPGBuilderUtilities.GetGameSceneFromName(scene); return gs != null && _dungeonIds.Contains(gs.ID); }
         catch { return false; }
@@ -315,7 +315,7 @@ internal static class Dungeons
         foreach (var kv in GameDatabase.Instance.GetGameScenes())
         {
             bool ch = false;
-            try { ch = BLINK.RPGBuilder.Challenges.ChallengeStoneParty.IsChallengeScene(kv.Value.entryName); } catch { }
+            try { ch = BLINK.RPGBuilder.Challenges.ChallengeStoneParty.IsChallengeScene(kv.Value.entryName); } catch { /* not a challenge scene */ }
             sb.Append($"#{kv.Key} '{kv.Value.entryName}'{(ch ? " CHALLENGE" : "")}; ");
         }
         return sb.ToString();

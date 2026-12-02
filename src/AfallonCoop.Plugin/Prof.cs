@@ -34,7 +34,7 @@ internal static class Prof
             if (!LastError.TryGetValue(label, out var at) || Sw.Elapsed.TotalSeconds - at > 10)
             {
                 LastError[label] = Sw.Elapsed.TotalSeconds;
-                Plugin.L.LogError($"[{label}] {e}");
+                Plugin.ModLog.LogError($"[{label}] {e}");
             }
         }
         finally { Add(label, Sw.Elapsed.TotalMilliseconds - t0); }
@@ -60,7 +60,7 @@ internal static class Prof
         if (!Stats.TryGetValue(label, out var s)) Stats[label] = s = new Stat();
         s.Count++; s.TotalMs += ms; if (ms > s.MaxMs) s.MaxMs = ms;
         _frameModMs += ms;
-        if (ms > 8) Plugin.L.LogWarning($"[prof] {label} took {ms:0.0} ms");
+        if (ms > 8) Plugin.ModLog.LogWarning($"[prof] {label} took {ms:0.0} ms");
     }
 
     /// <summary>Call once per frame (end of LateUpdate).</summary>

@@ -94,7 +94,7 @@ internal static class GroupPanel
             var menu = BLINK.RPGBuilder.UI.TargetContextMenu.Instance;
             if (menu != null && menu.inviteButton != null) return menu.inviteButton;
         }
-        catch { }
+        catch { /* the menu is not built */ }
         return null;
     }
 
@@ -108,7 +108,7 @@ internal static class GroupPanel
             if (src == null || src.sprite == null) return;
             img.sprite = src.sprite; img.type = src.type; img.color = src.color; img.pixelsPerUnitMultiplier = src.pixelsPerUnitMultiplier;
         }
-        catch { }
+        catch { /* the icon is optional */ }
     }
 
     private static Button Button(Transform parent, string label, Color color, Action onClick, float w, float h, float x, float y, Color? textColor = null)
@@ -150,7 +150,7 @@ internal static class GroupPanel
     {
         if (go.GetComponent<CanvasGroup>() == null) go.AddComponent<CanvasGroup>();
         try { go.AddComponent<UIPanelHandler>(); }
-        catch (Exception e) { Plugin.L.LogWarning("Group window panel handler: " + e.Message); go.AddComponent<UnlockCursorOnEnable>(); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group window panel handler: " + e.Message); go.AddComponent<UnlockCursorOnEnable>(); }
     }
 
     // ---------------- the window ----------------
@@ -275,7 +275,7 @@ internal static class GroupPanel
             // The panel handler told the character controller a UI window opened; the closing side says it closed.
             if (!open) GameInfo.Player?.controllerEssentials?.GameUIPanelAction(false);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Group window event: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group window event: " + e.Message); }
     }
 
     private sealed class Entry
@@ -496,9 +496,9 @@ internal static class GroupPanel
             var entry = new EventTrigger.Entry { eventID = EventTriggerType.PointerClick };
             entry.callback.AddListener(DelegateSupportAction(_ => OwnPortraitClicked()));
             trigger.triggers.Add(entry);
-            Plugin.L.LogInfo("Own portrait: click opens the group menu");
+            Plugin.ModLog.LogInfo("Own portrait: click opens the group menu");
         }
-        catch (Exception e) { Plugin.L.LogWarning("Own portrait hook: " + e.Message); _hooked = IntPtr.Zero; }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Own portrait hook: " + e.Message); _hooked = IntPtr.Zero; }
     }
 
     private static UnityEngine.Events.UnityAction<BaseEventData> DelegateSupportAction(Action<BaseEventData> a) =>
@@ -516,7 +516,7 @@ internal static class GroupPanel
             var mouse = Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
             if (menu != null) menu.Show(me, mouse);
         }
-        catch (Exception e) { Plugin.L.LogWarning("Own portrait menu: " + e.Message); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Own portrait menu: " + e.Message); }
     }
 
     private static void CloseMenu()

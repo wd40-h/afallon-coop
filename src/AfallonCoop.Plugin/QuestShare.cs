@@ -13,10 +13,10 @@ namespace AfallonCoop.Plugin;
 /// </summary>
 internal static class QuestShare
 {
-    public const byte Kind = 35;
+    public const byte Kind = (byte)WorldKind.QuestShare;
     private const byte OpOffer = 1, OpReply = 2;
     private const byte Accepted = 1, Already = 2, NotEligible = 3, Busy = 4;
-    private static readonly NetWriter W = new();
+    private static readonly NetWriter Writer = new();
 
     private static GameObject _button;
     private static RPGQuest _viewed;
@@ -42,15 +42,15 @@ internal static class QuestShare
     {
         var s = CoopManager.Session;
         if (_viewed == null || s?.MyGroup == null) return;
-        W.Reset(); W.U8(Kind); W.U8(OpOffer); W.I32(_viewed.ID);
-        s.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpOffer); Writer.I32(_viewed.ID);
+        s.SendWorld(Writer.Span);
         Hud.Notify($"You share {_viewed.entryDisplayName}");
     }
 
     private static void Reply(byte to, int questId, byte answer)
     {
-        W.Reset(); W.U8(Kind); W.U8(OpReply); W.U8(to); W.I32(questId); W.U8(answer);
-        CoopManager.Session.SendWorld(W.Span);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpReply); Writer.U8(to); Writer.I32(questId); Writer.U8(answer);
+        CoopManager.Session.SendWorld(Writer.Span);
     }
 
     private static void OnOffer(byte from, int questId)
@@ -67,7 +67,7 @@ internal static class QuestShare
             var r = RequirementsManager.Instance.RequirementsMet(GameInfo.Player, q.Requirements);
             if (r != null && !r.Result) { Reply(from, questId, NotEligible); return; }
         }
-        catch { }
+        catch (Exception exception) { Safe.Warn("Quest eligibility", exception); }
         var panel = UnityEngine.Object.FindObjectOfType<QuestInteractionPanel>(true);
         if (panel == null || panel.IsOpen()) { Reply(from, questId, Busy); return; }
         try
@@ -77,7 +77,7 @@ internal static class QuestShare
             _offered = questId; _offeredBy = from;
             Hud.Notify($"{Groups.Name(from)} shares {q.entryDisplayName} with you");
         }
-        catch (Exception ex) { Plugin.L.LogWarning("Quest share: " + ex.Message); }
+        catch (Exception ex) { Plugin.ModLog.LogWarning("Quest share: " + ex.Message); }
     }
 
     private static void OnReply(byte from, byte to, int questId, byte answer)
@@ -139,7 +139,7 @@ internal static class QuestShare
                 }
                 if (_button != null) _button.SetActive(CoopManager.Session?.MyGroup != null && __0 != null && OnIt(__0));
             }
-            catch (Exception e) { Plugin.L.LogWarning("Quest share button: " + e.Message); }
+            catch (Exception e) { Plugin.ModLog.LogWarning("Quest share button: " + e.Message); }
         }
 
         /// <summary>The shared quest taken: its sharer hears it.</summary>
@@ -153,7 +153,7 @@ internal static class QuestShare
                 _offered = -1;
                 Reply(_offeredBy, __0.ID, Accepted);
             }
-            catch { }
+            catch (Exception exception) { Safe.Warn("Quest accept", exception); }
         }
     }
 }
