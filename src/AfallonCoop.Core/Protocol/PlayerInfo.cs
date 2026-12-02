@@ -34,6 +34,22 @@ public sealed class PlayerInfo
     public string VisualSignature =>
         $"{RaceId}|{Gender}|{Appearance}|{string.Join(",", Armor)}|{string.Join(",", Weapons)}";
 
+    /// <summary>
+    /// Whether two lasting keys name the same player. A second copy of one install (or account) playing at the same
+    /// time gets "#id" appended to keep it apart, so match the key with or without that suffix.
+    /// </summary>
+    public static bool SameIdentity(string first, string second)
+    {
+        if (string.Equals(first, second, StringComparison.Ordinal)) return true;
+        return first.Length > 0 && second.Length > 0 && WithoutSlot(first) == WithoutSlot(second);
+    }
+
+    private static string WithoutSlot(string key)
+    {
+        int hash = key.LastIndexOf('#');
+        return hash > 0 && int.TryParse(key.AsSpan(hash + 1), out _) ? key.Substring(0, hash) : key;
+    }
+
     public void Write(NetWriter writer)
     {
         writer.U8(Id);

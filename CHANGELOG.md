@@ -5,6 +5,12 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.6:**
+  - Fixes a player added as a friend not appearing in the game's Friends window when both game copies share one
+    install (or one Steam account): each copy now gets its own lasting key, so a friend is no longer mistaken for
+    yourself. Their name, level and class update again too.
+  - Mail to such a friend works the same way, and the game's own adventurer (bot) friends are untouched: in single
+    player the window is exactly the game's.
 - **0.16.7.5:**
   - Internal cleanups only: nothing about how the game plays or what is saved changes. World message routing and the
     module lifecycle are now centralized, faults that used to be swallowed are logged instead, and the code was

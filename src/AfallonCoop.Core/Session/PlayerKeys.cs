@@ -15,13 +15,14 @@ internal sealed class PlayerKeys
 
     /// <summary>
     /// The identity kept across sessions (friends): the Steam account, or the install's id when that account
-    /// is already here (two copies of one account) or unknown.
+    /// is already here (two copies of one account) or unknown. Two copies of one install at once share the install
+    /// id, so the second one gets "#id" after it: <see cref="PlayerInfo.SameIdentity"/> still recognises it.
     /// </summary>
     public string Lasting(byte id, ulong steamId, string clientId, IEnumerable<PlayerInfo> present)
     {
-        bool accountAlreadyHere = present.Any(p => p.Id != id && p.SteamId == steamId);
-        if (steamId != 0 && !accountAlreadyHere) return "steam:" + steamId;
-        return InstallOrSlotKey(id, clientId);
+        bool accountAlreadyHere = steamId != 0 && present.Any(p => p.Id != id && p.SteamId == steamId);
+        string key = steamId != 0 && !accountAlreadyHere ? "steam:" + steamId : InstallOrSlotKey(id, clientId);
+        return present.Any(p => p.Id != id && p.Key == key) ? key + "#" + id : key;
     }
 
     /// <summary>The same account or install twice at once (two copies on one PC): the second one is someone new.</summary>

@@ -134,6 +134,7 @@ internal static class CoopModules
         ResetAfterSession.Add(Dungeons.Reset);
         ResetAfterSession.Add(WorldClock.Reset);
         ResetAfterSession.Add(AuctionSync.Reset);
+        ResetAfterSession.Add(Friends.Reset);
 
         // ---- Harmony patches ----
         AddInstall("Chat bridge", ChatBridge.Install);

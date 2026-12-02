@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using AfallonCoop.Protocol;
 using BLINK.RPGBuilder.Social;
 using HarmonyLib;
 using UnityEngine;
@@ -38,7 +39,11 @@ internal static class Friends
         get { var s = CoopManager.Session; return s != null && s.Players.TryGetValue(s.LocalId, out var p) ? p.Key : ""; }
     }
 
-    private static bool IsMe(Friend f) => (MyKey.Length > 0 && f.Key == MyKey) || (Me.Length > 0 && f.Name == Me && Online(f.Key) == 255);
+    /// <summary>My own entry, if a file ever holds one. The key alone cannot tell: two copies of one install share it.</summary>
+    private static bool IsMe(Friend f) =>
+        MyKey.Length > 0
+            ? f.Key == MyKey && (Me.Length == 0 || f.Name == Me)
+            : Me.Length > 0 && f.Name == Me && Online(f.Key) == 255;
 
     // rows of the window: their int key (negative, never an adventurer's) -> the player friend or session player
     private const int KeyBase = -1000;
@@ -78,7 +83,7 @@ internal static class Friends
     {
         var s = CoopManager.Session;
         if (s == null || string.IsNullOrEmpty(key)) return 255;
-        foreach (var p in s.Players.Values) if (p.Id != s.LocalId && p.Key == key) return p.Id;
+        foreach (var p in s.Players.Values) if (p.Id != s.LocalId && PlayerInfo.SameIdentity(p.Key, key)) return p.Id;
         return 255;
     }
 
@@ -93,7 +98,8 @@ internal static class Friends
     {
         Load();
         var s = CoopManager.Session;
-        return s != null && s.Players.TryGetValue(player, out var p) && !string.IsNullOrEmpty(p.Key) && List.Exists(f => f.Key == p.Key);
+        return s != null && s.Players.TryGetValue(player, out var p) && !string.IsNullOrEmpty(p.Key)
+            && List.Exists(f => PlayerInfo.SameIdentity(f.Key, p.Key));
     }
 
     /// <summary>Add (or forget) a session player.</summary>
@@ -102,7 +108,7 @@ internal static class Friends
         Load();
         var s = CoopManager.Session;
         if (s == null || !s.Players.TryGetValue(player, out var p) || string.IsNullOrEmpty(p.Key)) return;
-        int i = List.FindIndex(f => f.Key == p.Key);
+        int i = List.FindIndex(f => PlayerInfo.SameIdentity(f.Key, p.Key));
         string name = Groups.Name(player);
         if (i >= 0) { List.RemoveAt(i); Hud.Notify($"{name} is no longer your friend"); }
         else { List.Add(new Friend { Key = p.Key, Name = name, Level = p.Level, Class = ClassName(p.ClassId) }); Hud.Notify($"{name} is now your friend"); }
@@ -122,6 +128,7 @@ internal static class Friends
         {
             byte id = Online(f.Key);
             if (id == 255 || !s.Players.TryGetValue(id, out var p) || string.IsNullOrEmpty(p.CharacterName)) continue;
+            if (f.Key != p.Key && PlayerInfo.SameIdentity(f.Key, p.Key)) { f.Key = p.Key; changed = true; } // keep up with a copy's "#id"
             string cls = ClassName(p.ClassId);
             if (f.Name != p.CharacterName || f.Level != p.Level || f.Class != cls) { f.Name = p.CharacterName; f.Level = p.Level; f.Class = cls; changed = true; }
         }
@@ -129,6 +136,9 @@ internal static class Friends
     }
 
     private static float _nextSeen;
+
+    /// <summary>Leaving the session: the rows pointed at players that are gone (the friends file stays).</summary>
+    public static void Reset() => Rows.Clear();
 
     private static void RefreshWindow()
     {
@@ -165,7 +175,7 @@ internal static class Friends
                     if (p.Id == s.LocalId || string.IsNullOrEmpty(p.Key)) continue;
                     string name = Groups.Name(p.Id);
                     if (!Match(name)) continue;
-                    bool friend = List.Exists(f => f.Key == p.Key);
+                    bool friend = List.Exists(f => PlayerInfo.SameIdentity(f.Key, p.Key));
                     int key = next--;
                     Rows[key] = (p.Key, p.Id);
                     add.Add(Listing(key, name, p.Level, ClassName(p.ClassId), Where(p.Id), friend ? "Friend" : "Player", true, s.InSameGroup(s.LocalId, p.Id), friend));
@@ -272,7 +282,7 @@ internal static class Friends
         {
             try
             {
-                if (__0 == null || !Rows.TryGetValue(__0.Key, out var row) || __instance.ActionButton == null) return;
+                if (__0 == null || CoopManager.Session == null || !Rows.TryGetValue(__0.Key, out var row) || __instance.ActionButton == null) return;
                 var s = CoopManager.Session;
                 bool online = row.player != 255;
                 __instance.ActionButton.interactable = __1 ? online && !__0.IsFriend : CannotInvite(__0.Key) == null;
@@ -284,6 +294,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriendsPanel), nameof(AdventurerFriendsPanel.Act))]
         private static bool Acted(AdventurerFriendsPanel __instance, int __0)
         {
+            if (CoopManager.Session == null) return true; // single player: the game's own rows and actions
             try { return !Act(__instance, __0); } catch (Exception e) { Plugin.ModLog.LogWarning("Friends: " + e.Message); return true; }
         }
 
@@ -292,7 +303,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriends), nameof(AdventurerFriends.CanInvite))]
         private static bool CanInvite(int __0, ref string __1, ref bool __result)
         {
-            if (!Rows.ContainsKey(__0)) return true;
+            if (CoopManager.Session == null || !Rows.ContainsKey(__0)) return true;
             var why = CannotInvite(__0);
             __1 = why ?? "";
             __result = why == null;
@@ -304,6 +315,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriendsPanel), nameof(AdventurerFriendsPanel.RemoveSelected))]
         private static bool RemoveSelected(AdventurerFriendsPanel __instance)
         {
+            if (CoopManager.Session == null) return true; // single player: the game removes its own friends
             try { if (!Rows.ContainsKey(__instance.selected)) return true; Remove(__instance.selected); __instance.Refresh(); return false; }
             catch { return true; }
         }
@@ -312,6 +324,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriends), nameof(AdventurerFriends.Remove), new[] { typeof(int) })]
         private static bool Removed(int __0)
         {
+            if (CoopManager.Session == null) return true; // single player: the game's own friends
             try { return !Remove(__0); } catch { return true; }
         }
 
@@ -319,7 +332,7 @@ internal static class Friends
         [HarmonyPatch(typeof(AdventurerFriendsPanel), nameof(AdventurerFriendsPanel.Update))]
         private static void PanelUpdate(AdventurerFriendsPanel __instance)
         {
-            try { if (Rows.Count > 0 && __instance.IsOpen()) RightClick(__instance); } catch { /* the panel is rebuilding */ }
+            try { if (CoopManager.Session != null && Rows.Count > 0 && __instance.IsOpen()) RightClick(__instance); } catch { /* the panel is rebuilding */ }
         }
 
         /// <summary>"Add Friend" in the interaction menu (F) on a player: that player (not the shell's template).</summary>

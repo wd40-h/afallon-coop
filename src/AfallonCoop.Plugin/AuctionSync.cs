@@ -265,7 +265,7 @@ internal static class AuctionSync
         var letters = new List<(int item, int count, byte[] data, long gold)>();
         foreach (var it in items) letters.Add((it.item, it.count, it.data, letters.Count == 0 ? gold : 0));
         if (letters.Count == 0) letters.Add((0, 0, null, gold));
-        if (s != null && m != null && s.Players.TryGetValue(s.LocalId, out var me) && me.Key == key)
+        if (s != null && m != null && s.Players.TryGetValue(s.LocalId, out var me) && PlayerInfo.SameIdentity(me.Key, key))
         {
             foreach (var l in letters) Deliver(m, l.item, l.count, l.gold, subject, l.data);
             AfallonCoop.Plugin.Mail.Arrived(subject);
@@ -343,7 +343,7 @@ internal static class AuctionSync
                 var f = l.Split('	');
                 if (f.Length < 7) continue;
                 byte to = 255;
-                foreach (var p in s.Players.Values) if (p.Key == f[1] && p.Id != s.LocalId && !string.IsNullOrEmpty(p.Scene)) to = p.Id;
+                foreach (var p in s.Players.Values) if (PlayerInfo.SameIdentity(p.Key, f[1]) && p.Id != s.LocalId && !string.IsNullOrEmpty(p.Scene)) to = p.Id;
                 if (to == 255 || (SentAt.TryGetValue(f[0], out var at) && Time.unscaledTime - at < 10f)) continue;
                 SentAt[f[0]] = Time.unscaledTime;
                 SendMail(to, f[0], int.Parse(f[2]), int.Parse(f[3]), long.Parse(f[4]), UnpackText(f[5]), f[6].Length > 0 ? Convert.FromBase64String(f[6]) : null);
