@@ -265,7 +265,7 @@ internal static class AuctionSync
         var letters = new List<(int item, int count, byte[] data, long gold)>();
         foreach (var it in items) letters.Add((it.item, it.count, it.data, letters.Count == 0 ? gold : 0));
         if (letters.Count == 0) letters.Add((0, 0, null, gold));
-        if (s != null && m != null && s.Players.TryGetValue(s.LocalId, out var me) && PlayerInfo.SameIdentity(me.Key, key))
+        if (s != null && m != null && s.Players.TryGetValue(s.LocalId, out var me) && me.Key == key)
         {
             foreach (var l in letters) Deliver(m, l.item, l.count, l.gold, subject, l.data);
             AfallonCoop.Plugin.Mail.Arrived(subject);

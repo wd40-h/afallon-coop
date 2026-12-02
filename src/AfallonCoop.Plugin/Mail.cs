@@ -67,7 +67,7 @@ internal static class Mail
             if (p.Id != s.LocalId && !string.IsNullOrEmpty(p.Key)) To.Add((p.Key, Groups.Name(p.Id)));
         string mine = s.Players.TryGetValue(s.LocalId, out var me) ? me.Key : "";
         foreach (var f in Friends.All())
-            if (!PlayerInfo.SameIdentity(f.key, mine) && !To.Exists(t => PlayerInfo.SameIdentity(t.key, f.key))) To.Add((f.key, f.name + " (offline)"));
+            if (f.key != mine && !To.Exists(t => PlayerInfo.SameIdentity(t.key, f.key))) To.Add((f.key, f.name + " (offline)"));
     }
 
     private static RPGItem Item(int id)

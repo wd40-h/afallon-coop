@@ -126,6 +126,7 @@ internal static class Friends
         bool changed = false;
         foreach (var f in List)
         {
+            if (IsMe(f)) continue;
             byte id = Online(f.Key);
             if (id == 255 || !s.Players.TryGetValue(id, out var p) || string.IsNullOrEmpty(p.CharacterName)) continue;
             if (f.Key != p.Key && PlayerInfo.SameIdentity(f.Key, p.Key)) { f.Key = p.Key; changed = true; } // keep up with a copy's "#id"
