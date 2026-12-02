@@ -158,25 +158,45 @@ internal static class PlayerShells
                     {
                         // Every frame: the shell's own regeneration would otherwise drift it back to full.
                         var key = (id, v.Stat);
-                        if (!SetMax.TryGetValue(key, out var max) || Mathf.Abs(max - v.Max) > 0.5f)
+                        // Max is checked against the shell itself, not just against what was last written: the game
+                        // changes a shell's max on its own (stats recomputed from its template, mirrored stat buffs on
+                        // top of the owner's already-buffed max), and a cached "already set" would leave it wrong, so
+                        // health read as below full and bots kept healing a full player. The cache still makes the
+                        // first write for a stat the shell's template does not have yet (GetMax may throw for it).
+                        bool first = !SetMax.TryGetValue(key, out var max);
+                        float shellMax = first ? 0f : CombatUtilities.GetMaxStatValue(shell, v.Stat);
+                        bool holding = v.Stat == MobSync.HealthStat && HoldingPrediction(id);
+                        float held = holding ? CombatUtilities.GetCurrentStatValue(shell, v.Stat) : 0f;
+                        bool maxFixed = false;
+                        if (first || Mathf.Abs(max - v.Max) > 0.5f || Mathf.Abs(shellMax - v.Max) > 0.5f)
                         {
                             CombatUtilities.SetMaxStatValue(shell, v.Stat, v.Max); // this also refills: current is set right after
                             SetMax[key] = v.Max;
+                            maxFixed = true;
                         }
-                        if (v.Stat == MobSync.HealthStat && HoldingPrediction(id)) continue;
-                        if (Mathf.Abs(CombatUtilities.GetCurrentStatValue(shell, v.Stat) - v.Current) > 0.5f)
+                        if (holding)
                         {
-                            CombatUtilities.SetCurrentStatValue(shell, v.Stat, v.Current);
-                            GroupFrames.Refresh(shell); // the frames redraw on their own timer otherwise
-                            // the target frame and nameplates redraw on the game's stat event, which a direct set does not raise
-                            var stats = GameDatabase.Instance.GetStats();
-                            if (stats.ContainsKey(v.Stat)) CombatEvents.Instance?.OnStatValueChanged(shell, stats[v.Stat], v.Current, v.Max);
+                            // A predicted hit is shown until its player's own numbers arrive: put the health back that
+                            // the max fix just refilled, so the bar does not jump to full for a frame.
+                            if (maxFixed) SetCurrent(shell, v.Stat, Mathf.Clamp(held, 0f, v.Max), v.Max);
+                            continue;
                         }
+                        if (maxFixed || Mathf.Abs(CombatUtilities.GetCurrentStatValue(shell, v.Stat) - v.Current) > 0.5f)
+                            SetCurrent(shell, v.Stat, v.Current, v.Max);
                     }
                     catch { /* the shell's template lacks this stat */ }
                 }
         }
         catch (Exception e) { Plugin.ModLog.LogWarning("Player shell stats: " + e.Message); }
+    }
+
+    private static void SetCurrent(MobCombatEntity shell, int stat, float current, float max)
+    {
+        CombatUtilities.SetCurrentStatValue(shell, stat, current);
+        GroupFrames.Refresh(shell); // the frames redraw on their own timer otherwise
+        // the target frame and nameplates redraw on the game's stat event, which a direct set does not raise
+        var stats = GameDatabase.Instance.GetStats();
+        if (stats.ContainsKey(stat)) CombatEvents.Instance?.OnStatValueChanged(shell, stats[stat], current, max);
     }
 
     /// <summary>One fixed adventurer template (lowest ID): the body is hidden, so race and gender do not matter.</summary>

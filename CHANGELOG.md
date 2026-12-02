@@ -5,6 +5,11 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.7:**
+  - Fixes another player's health bar showing the wrong share (usually full) after the game recomputed their shell's
+    max health, and healing companions repeatedly healing a player who was already full. A shell's max now follows
+    its owner's on every state sample.
+  - Fixes an empty loot bag left on the ground after all its items went to a group roll.
 - **0.16.7.6:**
   - Fixes a player added as a friend not appearing in the game's Friends window when both game copies share one
     install (or one Steam account): each copy now gets its own lasting key, so a friend is no longer mistaken for

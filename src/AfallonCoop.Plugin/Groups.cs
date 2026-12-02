@@ -451,6 +451,21 @@ internal static class Groups
             _leashTemplate = null;
         }
 
+        /// <summary>
+        /// Share of health of a group ally; -1 = unknown. For a player's shell the owner's own last reported numbers
+        /// count (the shell's max can drift under the game's recomputation), otherwise the entity's.
+        /// </summary>
+        private static float HealthShare(CombatEntity a)
+        {
+            if (PlayerShells.TryGetPlayer(a, out var player))
+            {
+                var vitals = Puppets.Vitals(player);
+                if (vitals != null && vitals.TryGetValue(MobSync.HealthStat, out var v) && v.Max > 0) return Mathf.Clamp01(v.Current / v.Max);
+            }
+            float max = MobSync.MaxHealth(a);
+            return max > 0 ? MobSync.Health(a) / max : -1f;
+        }
+
         /// <summary>A healing companion also looks at the group: the lowest share of health below its threshold, in range.</summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(BLINK.RPGBuilder.AI.AIEntity), nameof(BLINK.RPGBuilder.AI.AIEntity.FindLowestHealthPartyMember))]
@@ -465,9 +480,8 @@ internal static class Groups
                 foreach (var a in GroupAllies(g))
                 {
                     if (a == null || a.Dead || (a.transform.position - from).sqrMagnitude > __0 * __0) continue;
-                    float max = MobSync.MaxHealth(a);
-                    if (max <= 0) continue;
-                    float share = MobSync.Health(a) / max;
+                    float share = HealthShare(a);
+                    if (share < 0) continue;
                     if (share < best) { best = share; __result = a; }
                 }
             }

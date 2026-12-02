@@ -161,11 +161,30 @@ internal static class GroupLoot
             l.looted = true; // the group rolls for it
         }
         if (found.Count == 0) return;
+        bool empty = true;
+        foreach (var l in bag.lootData) if (l != null && !l.looted) { empty = false; break; }
         bag.CheckLootState();
+        if (empty) DropEmptyBag(bag);
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFound); Writer.U32(mobKey); Writer.U8((byte)found.Count);
         foreach (var f in found) { Writer.I32(f.id); Writer.I32(f.count); Writer.Blob(f.data ?? Array.Empty<byte>()); }
         Send(ProtocolInfo.HostId);
         Plugin.ModLog.LogInfo($"Group loot: {found.Count} valuable item(s) from mob {mobKey:x8} for the group");
+    }
+
+    /// <summary>
+    /// Everything in the bag went to the group roll: drop it rather than leave an empty bag to open. Another
+    /// machine's copy of the same kill can make its own bag too; its items are already taken out here, so it does
+    /// not stay behind as a second, empty bag (the host keeps one report per kill).
+    /// </summary>
+    private static void DropEmptyBag(LootBag bag)
+    {
+        try
+        {
+            LootBag.AllActiveBags.Remove(bag);
+            var part = bag.TryCast<Component>();
+            if (part != null) UnityEngine.Object.Destroy(part.gameObject);
+        }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Group loot bag: " + e.Message); }
     }
 
     private static void Send(byte toHost)
