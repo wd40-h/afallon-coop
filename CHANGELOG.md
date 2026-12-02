@@ -5,6 +5,9 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.8:**
+  - Fixes the Dungeon Finder showing only your own companions while you search with other players: the party size and
+    the "members found" list now count the whole co-op group (each player and their companions).
 - **0.16.7.7:**
   - Fixes another player's health bar showing the wrong share (usually full) after the game recomputed their shell's
     max health, and healing companions repeatedly healing a player who was already full. A shell's max now follows

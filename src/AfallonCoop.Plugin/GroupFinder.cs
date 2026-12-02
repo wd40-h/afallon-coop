@@ -22,6 +22,8 @@ namespace AfallonCoop.Plugin;
 internal static class GroupFinder
 {
     private const byte MsgRoles = 1, MsgInvite = 2, MsgAnswer = 3, MsgGo = 4, MsgCancel = 5, MsgReadyState = 6, MsgTakeBots = 7;
+    private const string PartyTextKey = "session.your_role_0_1_5_party_members_existing_companions_st_93dac0ba";
+    private const string CompanionKey = "session.companion_dc7a4ca9";
 
     /// <summary>Last roles each member reported: their own (preferred) role first, then their bots'.</summary>
     private static readonly Dictionary<byte, List<AdventurerRole>> RolesOf = new();
@@ -151,6 +153,44 @@ internal static class GroupFinder
             w.Write((byte)seats.Count);
             foreach (var seat in seats) { w.Write((byte)seat.Role); w.Write(seat.Ready); w.Write(seat.Name ?? ""); }
         });
+    }
+
+    /// <summary>The other members of the co-op group as the finder sees them: each player and their companions.</summary>
+    private static List<Seat> RemoteSeats()
+    {
+        var seats = new List<Seat>();
+        var s = CoopManager.Session;
+        var g = Group;
+        if (s == null || g == null) return seats;
+        foreach (var id in g.Players)
+        {
+            if (id == s.LocalId) continue;
+            RolesOf.TryGetValue(id, out var roles);
+            var role = roles != null && roles.Count > 0
+                ? roles[0]
+                : (AdventurerRole)(s.Players.TryGetValue(id, out var p) ? p.Role : 0);
+            seats.Add(new Seat(role, Groups.Name(id), true));
+            if (roles == null) continue;
+            for (int i = 1; i < roles.Count; i++) seats.Add(new Seat(roles[i], Localize.UI(CompanionKey), true));
+        }
+        return seats;
+    }
+
+    /// <summary>How many the finder's party has: this player, their companions and every other member with theirs.</summary>
+    private static int GroupMemberCount()
+    {
+        int count = 1;
+        try { count += DungeonFinderService.Party()?.Count ?? 0; }
+        catch (Exception exception) { Safe.Warn("Group finder party size", exception); }
+        var s = CoopManager.Session;
+        var g = Group;
+        if (s == null || g == null) return count;
+        foreach (var id in g.Players)
+        {
+            if (id == s.LocalId) continue;
+            count += RolesOf.TryGetValue(id, out var roles) && roles != null && roles.Count > 0 ? roles.Count : 1;
+        }
+        return count;
     }
 
     /// <summary>This player's role in the finder and their bots' roles, for the leader's planning.</summary>
@@ -575,6 +615,34 @@ internal static class GroupFinder
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DungeonFinderInvitation), "Update")]
         private static void InvitationDrawn() => ReadyPanel.Render(_shownRoster);
+
+        /// <summary>
+        /// The panel counts only this machine's own companions: in a group, show the whole group's party size (players
+        /// and their companions), capped at the five seats the finder has.
+        /// </summary>
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(DungeonFinderPanel), nameof(DungeonFinderPanel.Refresh))]
+        private static void PartyTextShown(DungeonFinderPanel __instance)
+        {
+            if (__instance?.PartyText == null || Group == null || !HasOthers) return;
+            var role = __instance.role;
+            if (role == null || !role.HasValue) return;
+            int count = GroupMemberCount();
+            __instance.PartyText.text = Localize.UIFormat(PartyTextKey, DungeonFinderRules.RoleName(role.Value), Math.Min(count, 5));
+        }
+
+        /// <summary>
+        /// The queue list and its "members found" count include only this machine's own companions: add the rest of
+        /// the group (each player and their companions) so the search shows the party that will enter.
+        /// </summary>
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(DungeonFinderService), nameof(DungeonFinderService.QueueMembers))]
+        private static void QueueMembersShown(ref Il2CppSystem.Collections.Generic.List<DungeonFinderQueueMember> __result)
+        {
+            if (__result == null || Group == null || !HasOthers) return;
+            foreach (var seat in RemoteSeats())
+                __result.Add(new DungeonFinderQueueMember { Role = seat.Role, Name = seat.Name, Found = true });
+        }
 
         /// <summary>
         /// In a group only the leader queues (for everyone). The panel's "find group" button, not Queue itself: a patch
