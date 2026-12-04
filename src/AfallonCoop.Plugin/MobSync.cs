@@ -97,6 +97,68 @@ internal static class MobSync
     private static bool Active => Session != null && GameInfo.InWorld;
     private static bool IOwn(uint key) => Session != null && Session.LeaseOwner(key) == Session.LocalId;
 
+    /// <summary>Spawners this machine let fill before the host answered (nobody else was near): the answer settles them.</summary>
+    private static readonly HashSet<uint> Provisional = new();
+
+    /// <summary>No owner yet, and no other player in the same place near enough to make the spawner active for them.</summary>
+    private static bool AloneAtSpawner(NPCSpawner sp, uint key)
+    {
+        var s = Session;
+        if (s == null || sp == null || s.LeaseOwner(key) != LeaseRegistry.NoOwner) return false;
+        float range = sp.PlayerDistanceMax > 0f ? sp.PlayerDistanceMax + 50f : float.PositiveInfinity;
+        var at = sp.transform.position;
+        foreach (var p in s.Players.Values)
+        {
+            if (p.Id == s.LocalId) continue;
+            if (!Puppets.TryGetPosition(p.Id, out var pos)) continue; // in another place: not near
+            if ((pos - at).sqrMagnitude <= range * range) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A spawner that stays empty after this machine owns it and it is active: its fill was missed (the game tried
+    /// while the lease was unknown). It never had a mob here, so this is not a respawn timer after kills. A few tries.
+    /// </summary>
+    private sealed class FillWatch { public float Since; public int Tries; public bool Filled; }
+    private static readonly Dictionary<uint, FillWatch> FillWatches = new();
+    private const float FillAfter = 8f;
+    private const int FillTries = 3;
+
+    private static void WatchFill(uint key, NPCSpawner sp)
+    {
+        if (!sp.IsActive) { FillWatches.Remove(key); return; }
+        if (!FillWatches.TryGetValue(key, out var w)) FillWatches[key] = w = new FillWatch { Since = Time.unscaledTime };
+        if (w.Filled) return;
+        if (sp.CurrentNPCs.Count > 0) { w.Filled = true; return; } // it had mobs: an empty one later is a respawn wait
+        if (w.Tries >= FillTries || Time.unscaledTime - w.Since < FillAfter) return;
+        w.Tries++; w.Since = Time.unscaledTime;
+        Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} is ours and active but empty, filling it again ({w.Tries}/{FillTries})");
+        try { sp.Initialize(); }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync fill: " + e.Message); }
+    }
+
+    /// <summary>Another player won a spawner that was filled here before the answer: those mobs are the owner's now.</summary>
+    private static void DiscardProvisional(uint key)
+    {
+        if (!Spawners.TryGetValue(key, out var sp) || sp == null || sp.CurrentNPCs == null) return;
+        try
+        {
+            var cur = sp.CurrentNPCs;
+            int n = 0;
+            for (int i = cur.Count - 1; i >= 0; i--)
+            {
+                var ce = cur[i];
+                if (ce == null || OwnedByPtr.ContainsKey(ce.Pointer) || CopyPtrs.ContainsKey(ce.Pointer)) continue;
+                cur.RemoveAt(i);
+                Object.Destroy(ce.gameObject);
+                n++;
+            }
+            if (n > 0) Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} went to another player, {n} early mobs removed here");
+        }
+        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync provisional: " + e.Message); }
+    }
+
     // ---------------- owner side ----------------
 
     private sealed class Owned
@@ -207,7 +269,9 @@ internal static class MobSync
             var sp = kv.Value;
             bool near = sp != null && sp.IsActive;
             if (near ? Interest.Add(kv.Key) : Interest.Remove(kv.Key)) s.SetInterest(kv.Key, near);
-            if (sp == null || !IOwn(kv.Key) || sp.CurrentNPCs == null) continue;
+            if (sp == null || !IOwn(kv.Key)) { FillWatches.Remove(kv.Key); continue; }
+            if (sp.CurrentNPCs == null) continue;
+            WatchFill(kv.Key, sp);
             bool fighting = false;
             foreach (var ce in sp.CurrentNPCs) fighting |= Own(ce, kv.Key, bot: false);
             s.ReportLeaseCombat(kv.Key, fighting);
@@ -1430,7 +1494,9 @@ internal static class MobSync
                 if (zone != null && c.Bot) AdoptBot(c.E, zone);
                 OwnedByPtr[c.E.Pointer] = new Owned { NetId = c.NetId, Spawner = key, Bot = c.Bot, Parent = c.Parent, E = c.E, Anim = c.Anim };
             }
-            if (Spawners.TryGetValue(key, out var sp) && sp != null && sp.IsActive) sp.Initialize();
+            Provisional.Remove(key); FillWatches.Remove(key);
+            if (Spawners.TryGetValue(key, out var sp) && sp != null && sp.IsActive
+                && (sp.CurrentNPCs == null || sp.CurrentNPCs.Count == 0)) sp.Initialize(); // already filled (provisionally): leave it
             // The game's population manager fills zones on its own now (a routine in FixedUpdate, a few spawns per
             // second), so there is no per-zone fill call to make: adopting our mobs above already puts them in the
             // zone's list, and the manager tops the zone up from there.
@@ -1438,6 +1504,8 @@ internal static class MobSync
         }
         else
         {
+            FillWatches.Remove(key);
+            if (Provisional.Remove(key) && owner != LeaseRegistry.NoOwner) DiscardProvisional(key);
             // Our mobs of this spawner become copies of the new owner's.
             foreach (var kv in new List<KeyValuePair<IntPtr, Owned>>(OwnedByPtr))
             {
@@ -1550,7 +1618,7 @@ internal static class MobSync
     public static void Reset()
     {
         foreach (var c in new List<Copy>(Copies.Values)) DestroyCopy(c);
-        Copies.Clear(); CopyPtrs.Clear(); OwnedByPtr.Clear(); Interest.Clear(); Participants.Clear(); PhasedNpcs.Clear(); PhasedAt.Clear();
+        Copies.Clear(); CopyPtrs.Clear(); OwnedByPtr.Clear(); Interest.Clear(); Provisional.Clear(); FillWatches.Clear(); Participants.Clear(); PhasedNpcs.Clear(); PhasedAt.Clear();
         Spawners.Clear(); KeyOf.Clear(); Zones.Clear(); ZoneKeyOf.Clear(); _scene = "";
         SuppressedPets.Clear(); ResurrectOffered.Clear(); RecruitedBy.Clear();
     }
@@ -1886,6 +1954,13 @@ internal static class MobSync
                 if (Session == null) return true;
                 if (!GameInfo.InWorld) { __result = false; return false; } // loading: the lease owner starts it once in the world
                 if (!TryKey(__instance, out var key) || IOwn(key)) return true;
+                if (AloneAtSpawner(__instance, key))
+                {
+                    // Nobody else is near and nobody holds it: spawn now and claim it in the background, instead of
+                    // waiting for the host's answer (a round trip, and a retry that must not be missed).
+                    if (Provisional.Add(key)) Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} fills at once (nobody else near, ownership follows)");
+                    return true;
+                }
                 __result = false;
                 return false;
             }
