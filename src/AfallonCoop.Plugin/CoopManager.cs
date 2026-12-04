@@ -320,7 +320,7 @@ internal static class CoopManager
         };
         s.PlayerJoined += p => { AuctionSync.OnPlayerJoined(p.Id); Hud.Notify($"{p.Name} joined"); Puppets.OnInfo(p); FxPrewarm.Enqueue(p.FxPrewarm); };
         s.PlayerInfoChanged += p => { Puppets.OnInfo(p); FxPrewarm.Enqueue(p.FxPrewarm); GroupFrames.OnInfo(p); };
-        s.PlayerLeft += p => { Hud.Notify($"{p.Name} left"); Puppets.Remove(p.Id); Battlegrounds.OnPlayerLeft(p.Id); MobSync.OnPlayerLeft(p.Id); Trade.OnPlayerLeft(p.Id); ShellStats.OnPlayerLeft(p.Id); Duel.OnPlayerLeft(p.Id); StateSync.OnPlayerLeft(p.Id); GroupLoot.OnPlayerLeft(p.Id); };
+        s.PlayerLeft += p => { Hud.Notify($"{p.Name} left"); Puppets.Remove(p.Id); CoopModules.RunPlayerLeft(p.Id); };
         s.StateReceived += m => Puppets.OnState(m, Now);
         s.ChatReceived += (id, text) =>
         {

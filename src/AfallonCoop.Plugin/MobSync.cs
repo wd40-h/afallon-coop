@@ -96,68 +96,7 @@ internal static class MobSync
     private static CoopSession Session => CoopManager.Connected ? CoopManager.Session : null;
     private static bool Active => Session != null && GameInfo.InWorld;
     private static bool IOwn(uint key) => Session != null && Session.LeaseOwner(key) == Session.LocalId;
-
-    /// <summary>Spawners this machine let fill before the host answered (nobody else was near): the answer settles them.</summary>
-    private static readonly HashSet<uint> Provisional = new();
-
-    /// <summary>No owner yet, and no other player in the same place near enough to make the spawner active for them.</summary>
-    private static bool AloneAtSpawner(NPCSpawner sp, uint key)
-    {
-        var s = Session;
-        if (s == null || sp == null || s.LeaseOwner(key) != LeaseRegistry.NoOwner) return false;
-        float range = sp.PlayerDistanceMax > 0f ? sp.PlayerDistanceMax + 50f : float.PositiveInfinity;
-        var at = sp.transform.position;
-        foreach (var p in s.Players.Values)
-        {
-            if (p.Id == s.LocalId) continue;
-            if (!Puppets.TryGetPosition(p.Id, out var pos)) continue; // in another place: not near
-            if ((pos - at).sqrMagnitude <= range * range) return false;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// A spawner that stays empty after this machine owns it and it is active: its fill was missed (the game tried
-    /// while the lease was unknown). It never had a mob here, so this is not a respawn timer after kills. A few tries.
-    /// </summary>
-    private sealed class FillWatch { public float Since; public int Tries; public bool Filled; }
-    private static readonly Dictionary<uint, FillWatch> FillWatches = new();
-    private const float FillAfter = 8f;
-    private const int FillTries = 3;
-
-    private static void WatchFill(uint key, NPCSpawner sp)
-    {
-        if (!sp.IsActive) { FillWatches.Remove(key); return; }
-        if (!FillWatches.TryGetValue(key, out var w)) FillWatches[key] = w = new FillWatch { Since = Time.unscaledTime };
-        if (w.Filled) return;
-        if (sp.CurrentNPCs.Count > 0) { w.Filled = true; return; } // it had mobs: an empty one later is a respawn wait
-        if (w.Tries >= FillTries || Time.unscaledTime - w.Since < FillAfter) return;
-        w.Tries++; w.Since = Time.unscaledTime;
-        Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} is ours and active but empty, filling it again ({w.Tries}/{FillTries})");
-        try { sp.Initialize(); }
-        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync fill: " + e.Message); }
-    }
-
-    /// <summary>Another player won a spawner that was filled here before the answer: those mobs are the owner's now.</summary>
-    private static void DiscardProvisional(uint key)
-    {
-        if (!Spawners.TryGetValue(key, out var sp) || sp == null || sp.CurrentNPCs == null) return;
-        try
-        {
-            var cur = sp.CurrentNPCs;
-            int n = 0;
-            for (int i = cur.Count - 1; i >= 0; i--)
-            {
-                var ce = cur[i];
-                if (ce == null || OwnedByPtr.ContainsKey(ce.Pointer) || CopyPtrs.ContainsKey(ce.Pointer)) continue;
-                cur.RemoveAt(i);
-                Object.Destroy(ce.gameObject);
-                n++;
-            }
-            if (n > 0) Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} went to another player, {n} early mobs removed here");
-        }
-        catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync provisional: " + e.Message); }
-    }
+    private static bool IsOwnedOrCopy(CombatEntity ce) => OwnedByPtr.ContainsKey(ce.Pointer) || CopyPtrs.ContainsKey(ce.Pointer);
 
     // ---------------- owner side ----------------
 
@@ -175,9 +114,7 @@ internal static class MobSync
     }
 
     private static readonly Dictionary<IntPtr, Owned> OwnedByPtr = new();
-    // Ids are the owner's player number plus this counter. A number is handed out again after a player leaves, so a
-    // fresh run starts the counter somewhere random: the new player's mobs do not reuse the ids of the old one's.
-    private static uint _nextNetId = (uint)new System.Random().Next(0, 0x7FFFFF);
+    private static readonly MobIdAllocator NetIds = MobIdAllocator.RandomStart();
     private static float _nextScan, _nextStream;
     private static readonly HashSet<uint> Interest = new();
     private static readonly NetWriter Writer = new();
@@ -187,7 +124,7 @@ internal static class MobSync
     private static readonly List<AnimParam> RecvParams = new();
     private static readonly List<AnimLayer> RecvLayers = new();
 
-    private static uint NewNetId() => ((uint)Session.LocalId << 24) | (++_nextNetId & 0xFFFFFF);
+    private static uint NewNetId() => NetIds.Next(Session.LocalId);
 
     /// <summary>Spawner key 0: a mob outside any spawner (debug spawns); it belongs to whoever spawned it.</summary>
     private const uint NoSpawner = 0;
@@ -269,9 +206,9 @@ internal static class MobSync
             var sp = kv.Value;
             bool near = sp != null && sp.IsActive;
             if (near ? Interest.Add(kv.Key) : Interest.Remove(kv.Key)) s.SetInterest(kv.Key, near);
-            if (sp == null || !IOwn(kv.Key)) { FillWatches.Remove(kv.Key); continue; }
+            if (sp == null || !IOwn(kv.Key)) { SpawnerFill.Forget(kv.Key); continue; }
             if (sp.CurrentNPCs == null) continue;
-            WatchFill(kv.Key, sp);
+            SpawnerFill.Watch(kv.Key, sp, Time.unscaledTime);
             bool fighting = false;
             foreach (var ce in sp.CurrentNPCs) fighting |= Own(ce, kv.Key, bot: false);
             s.ReportLeaseCombat(kv.Key, fighting);
@@ -717,9 +654,10 @@ internal static class MobSync
         public readonly AnimatorFollower Follower = new();
         public readonly AnimParamState Params = new(); public List<AnimLayer> Layers = new();
         public bool Dead, DeathPlayed;
+        public bool DeathReported; // its owner reported it dead without a death message here
         public float HeardAt = Time.unscaledTime;
         public int NpcId;        // 0 = not known (a copy made from our own mob)
-        public float DeadSince;  // when its owner first reported it dead and no death message had come (0 = not dead)
+        public float DeadSince;  // when DeathReported started
     }
 
     /// <summary>
@@ -760,7 +698,7 @@ internal static class MobSync
         Copies.TryGetValue(netId, out var c) && c.E != null && !c.E.WasCollected && !c.DeathPlayed ? c.E : null;
 
     /// <summary>Messages carrying items or gold that came while this player was loading: the sender already paid.</summary>
-    private static readonly List<(byte from, byte[] data, float at)> Held = new();
+    private static readonly List<HeldMessage> Held = new();
 
     private static void ReplayHeld()
     {
@@ -768,11 +706,11 @@ internal static class MobSync
         var held = Held.ToArray();
         Held.Clear();
         Plugin.ModLog.LogInfo($"Mob sync: {held.Length} message(s) held while loading, handled now");
-        foreach (var (from, data, at) in held)
+        foreach (var m in held)
         {
-            float maxAge = data.Length > 0 ? WorldRouter.MaxHeldAge((WorldKind)data[0]) : 0f;
-            if (maxAge > 0f && Time.unscaledTime - at > maxAge) continue; // an offer or a request nobody is waiting on any more
-            Receive(from, data);
+            float maxAge = m.Data.Length > 0 ? WorldRouter.MaxHeldAge((WorldKind)m.Data[0]) : 0f;
+            if (m.IsStale(Time.unscaledTime, maxAge)) continue; // an offer or a request nobody is waiting on any more
+            Receive(m.From, m.Data);
         }
     }
 
@@ -780,7 +718,7 @@ internal static class MobSync
     {
         if (!Active)
         {
-            if (Session != null && data.Length > 0 && WorldRouter.ShouldDefer((WorldKind)data[0])) Held.Add((from, data, Time.unscaledTime));
+            if (Session != null && data.Length > 0 && WorldRouter.ShouldDefer((WorldKind)data[0])) Held.Add(new HeldMessage(from, data, Time.unscaledTime));
             return;
         }
         ReplayHeld(); // in the order they came
@@ -835,11 +773,8 @@ internal static class MobSync
             else if (spawner != NoSpawner && Session.LeaseOwner(spawner) != from) continue; // stale stream from a former owner
             if (Copies.TryGetValue(netId, out var stale) && (stale.Spawner != spawner || (stale.NpcId != 0 && stale.NpcId != npcId)))
                 DestroyCopy(stale); // an old mob's id, taken by a new one: not the same mob
-            if (!Copies.TryGetValue(netId, out var c))
-            {
-                c = CreateCopy(from, netId, spawner, npcId, new Vector3(x, y, z), rotY, parent);
-                if (c == null) continue;
-            }
+            var c = FindOrCreateCopy(from, netId, spawner, npcId, new Vector3(x, y, z), rotY, parent);
+            if (c == null) continue;
             c.Owner = from;
             c.HeardAt = Time.unscaledTime;
             c.Motion.Add(new PlayerStateMsg { Seq = seq, SenderTime = senderTime, PosX = x, PosY = y, PosZ = z, RotY = rotY, InWorld = true }, now);
@@ -850,13 +785,13 @@ internal static class MobSync
             layers.AddRange(ls); // into the copy's own list: a state update must not hand the GC a list per mob per packet
             c.Dead = (flags & 1) != 0;
             if (!c.Dead && c.DeathPlayed && hp > 0f) Revive(c, hp, maxHp); // alive again on its owner (resurrected, respawned)
-            if (!c.Dead) c.DeadSince = 0f;
+            if (!c.Dead) { c.DeathReported = false; c.DeadSince = 0f; }
             else if (!c.DeathPlayed)
             {
                 // Dead on its owner but no death message here (it died before this machine knew it, or while loading):
                 // without this it stands there alive at 1 HP for as long as the corpse lasts. The death message may
                 // still be on its way (the stream is not ordered with it), so it gets a moment; nobody earns anything.
-                if (c.DeadSince <= 0f) c.DeadSince = Time.unscaledTime;
+                if (!c.DeathReported) { c.DeathReported = true; c.DeadSince = Time.unscaledTime; }
                 else if (Time.unscaledTime - c.DeadSince > DeathGrace) PlayDeath(c, new HashSet<byte>());
             }
             ApplyHealthAndLevel(c, hp, maxHp, level);
@@ -869,6 +804,13 @@ internal static class MobSync
     }
 
     private const float DeathGrace = 1.5f;
+
+    /// <summary>The copy for this id, or a new one made from its owner's first state.</summary>
+    private static Copy FindOrCreateCopy(byte from, uint netId, uint spawner, int npcId, Vector3 pos, float rotY, uint parent)
+    {
+        if (Copies.TryGetValue(netId, out var c)) return c;
+        return CreateCopy(from, netId, spawner, npcId, pos, rotY, parent);
+    }
 
     private static Copy CreateCopy(byte owner, uint netId, uint spawnerKey, int npcId, Vector3 pos, float rotY, uint parent)
     {
@@ -1052,25 +994,21 @@ internal static class MobSync
         try { return e.IsPet(); } catch { return false; }
     }
 
-    /// <summary>The local player took part, or a member of their group did and they were near (WoW-like sharing).</summary>
-    private static bool LocalParticipated(CombatEntity e)
+    /// <summary>The local player took part, or a group member did within <paramref name="range"/> of the kill.</summary>
+    private static bool LocalParticipated(CombatEntity e, float range)
     {
         if (Session == null || !Participants.TryGetValue(e.Pointer, out var p)) return false;
         if (p.Contains(Session.LocalId)) return true;
         var at = e.transform.position;
-        foreach (var who in p) if (Groups.SharesKill(who, at)) return true;
+        foreach (var who in p) if (Groups.SharesKill(who, at, range)) return true;
         return false;
     }
 
-    /// <summary>Quest credit: the local player took part, or a member of their group did, at any distance.</summary>
-    private static bool LocalParticipatedForQuest(CombatEntity e)
-    {
-        if (Session == null || !Participants.TryGetValue(e.Pointer, out var p)) return false;
-        if (p.Contains(Session.LocalId)) return true;
-        var at = e.transform.position;
-        foreach (var who in p) if (Groups.SharesKill(who, at, Groups.QuestRange)) return true;
-        return false;
-    }
+    /// <summary>XP and loot: the local player took part, or a group member did near the kill (WoW-like sharing).</summary>
+    private static bool LocalParticipated(CombatEntity e) => LocalParticipated(e, RewardRanges.Kill);
+
+    /// <summary>Quest credit: the local player took part, or a group member did, at any distance.</summary>
+    private static bool LocalParticipatedForQuest(CombatEntity e) => LocalParticipated(e, RewardRanges.Quest);
 
     private static void AddParticipant(CombatEntity mob, byte player)
     {
@@ -1494,7 +1432,7 @@ internal static class MobSync
                 if (zone != null && c.Bot) AdoptBot(c.E, zone);
                 OwnedByPtr[c.E.Pointer] = new Owned { NetId = c.NetId, Spawner = key, Bot = c.Bot, Parent = c.Parent, E = c.E, Anim = c.Anim };
             }
-            Provisional.Remove(key); FillWatches.Remove(key);
+            SpawnerFill.Release(key); SpawnerFill.Forget(key);
             if (Spawners.TryGetValue(key, out var sp) && sp != null && sp.IsActive
                 && (sp.CurrentNPCs == null || sp.CurrentNPCs.Count == 0)) sp.Initialize(); // already filled (provisionally): leave it
             // The game's population manager fills zones on its own now (a routine in FixedUpdate, a few spawns per
@@ -1504,8 +1442,9 @@ internal static class MobSync
         }
         else
         {
-            FillWatches.Remove(key);
-            if (Provisional.Remove(key) && owner != LeaseRegistry.NoOwner) DiscardProvisional(key);
+            SpawnerFill.Forget(key);
+            if (SpawnerFill.Release(key) && owner != LeaseRegistry.NoOwner && Spawners.TryGetValue(key, out var sp))
+                SpawnerFill.Discard(key, sp, IsOwnedOrCopy);
             // Our mobs of this spawner become copies of the new owner's.
             foreach (var kv in new List<KeyValuePair<IntPtr, Owned>>(OwnedByPtr))
             {
@@ -1618,7 +1557,7 @@ internal static class MobSync
     public static void Reset()
     {
         foreach (var c in new List<Copy>(Copies.Values)) DestroyCopy(c);
-        Copies.Clear(); CopyPtrs.Clear(); OwnedByPtr.Clear(); Interest.Clear(); Provisional.Clear(); FillWatches.Clear(); Participants.Clear(); PhasedNpcs.Clear(); PhasedAt.Clear();
+        Copies.Clear(); CopyPtrs.Clear(); OwnedByPtr.Clear(); Interest.Clear(); SpawnerFill.Reset(); Participants.Clear(); PhasedNpcs.Clear(); PhasedAt.Clear();
         Spawners.Clear(); KeyOf.Clear(); Zones.Clear(); ZoneKeyOf.Clear(); _scene = "";
         SuppressedPets.Clear(); ResurrectOffered.Clear(); RecruitedBy.Clear();
     }
@@ -1954,17 +1893,17 @@ internal static class MobSync
                 if (Session == null) return true;
                 if (!GameInfo.InWorld) { __result = false; return false; } // loading: the lease owner starts it once in the world
                 if (!TryKey(__instance, out var key) || IOwn(key)) return true;
-                if (AloneAtSpawner(__instance, key))
+                if (SpawnerFill.AloneAt(__instance, key))
                 {
                     // Nobody else is near and nobody holds it: spawn now and claim it in the background, instead of
                     // waiting for the host's answer (a round trip, and a retry that must not be missed).
-                    if (Provisional.Add(key)) Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} fills at once (nobody else near, ownership follows)");
+                    if (SpawnerFill.Claim(key)) Plugin.ModLog.LogInfo($"Mob sync: spawner {key:x8} fills at once (nobody else near, ownership follows)");
                     return true;
                 }
                 __result = false;
                 return false;
             }
-            catch (Exception e) { Plugin.ModLog.LogWarning("Mob sync spawn gate: " + e.Message); return true; }
+            catch (Exception exception) { Safe.Warn("Mob sync spawn gate", exception); return true; }
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using AfallonCoop.World;
 using BLINK.RPGBuilder.Combat;
 using BLINK.RPGBuilder.Managers;
 using HarmonyLib;
@@ -14,19 +15,10 @@ namespace AfallonCoop.Plugin;
 ///  - this machine reports how many adventurer bot companions the local player has (they are members; pets are not);
 ///  - the game's own "group full" check includes the co-op group (5 members: players and bots);
 ///  - the leader can send a member's bot away; it leaves its owner the game's way.
-/// Rewards for group members are in MobSync (participants' group, within <see cref="RewardRange"/>).
+/// Rewards for group members are in MobSync (participants' group, within <see cref="RewardRanges.Kill"/>).
 /// </summary>
 internal static class Groups
 {
-    /// <summary>Group members this close to a kill share it (XP, loot, quest credit), as in WoW.</summary>
-    public const float RewardRange = 100f;
-
-    /// <summary>
-    /// Quest kill credit reaches group members at any distance (only as far as the mob exists on their machine): a quest
-    /// counts a kill only for the ones who have it, so a far member without that quest gets nothing from it.
-    /// </summary>
-    public const float QuestRange = float.PositiveInfinity;
-
     private static float _nextBotCount;
 
     public static void Wire(AfallonCoop.Session.CoopSession s)
@@ -128,8 +120,8 @@ internal static class Groups
         }
     }
 
-    /// <summary>Same group, and close enough to share a kill.</summary>
-    public static bool SharesKill(byte participant, Vector3 at) => SharesKill(participant, at, RewardRange);
+    /// <summary>Same group, and close enough to share a kill's XP and loot.</summary>
+    public static bool SharesKill(byte participant, Vector3 at) => SharesKill(participant, at, RewardRanges.Kill);
 
     /// <summary>Same group, and within <paramref name="range"/> of the kill.</summary>
     public static bool SharesKill(byte participant, Vector3 at, float range)
@@ -461,18 +453,24 @@ internal static class Groups
         }
 
         /// <summary>
-        /// Share of health of a group ally; -1 = unknown. For a player's shell the owner's own last reported numbers
+        /// Share of health of a group ally, when known. For a player's shell the owner's own last reported numbers
         /// count (the shell's max can drift under the game's recomputation), otherwise the entity's.
         /// </summary>
-        private static float HealthShare(CombatEntity a)
+        private static bool TryHealthShare(CombatEntity a, out float share)
         {
             if (PlayerShells.TryGetPlayer(a, out var player))
             {
                 var vitals = Puppets.Vitals(player);
-                if (vitals != null && vitals.TryGetValue(MobSync.HealthStat, out var v) && v.Max > 0) return Mathf.Clamp01(v.Current / v.Max);
+                if (vitals != null && vitals.TryGetValue(MobSync.HealthStat, out var v) && v.Max > 0)
+                {
+                    share = Mathf.Clamp01(v.Current / v.Max);
+                    return true;
+                }
             }
             float max = MobSync.MaxHealth(a);
-            return max > 0 ? MobSync.Health(a) / max : -1f;
+            if (max <= 0) { share = 0f; return false; }
+            share = MobSync.Health(a) / max;
+            return true;
         }
 
         /// <summary>A healing companion also looks at the group: the lowest share of health below its threshold, in range.</summary>
@@ -489,8 +487,7 @@ internal static class Groups
                 foreach (var a in GroupAllies(g))
                 {
                     if (a == null || a.Dead || (a.transform.position - from).sqrMagnitude > __0 * __0) continue;
-                    float share = HealthShare(a);
-                    if (share < 0) continue;
+                    if (!TryHealthShare(a, out var share)) continue;
                     if (share < best) { best = share; __result = a; }
                 }
             }

@@ -27,6 +27,7 @@ internal static class CoopModules
     private static readonly List<Entry> Late = new();
     private static readonly List<Action> ResetBeforeSession = new();
     private static readonly List<Action> ResetAfterSession = new();
+    private static readonly List<(string Name, Action<byte> Run)> PlayerLeft = new();
     private static readonly List<(string Name, Action<Harmony> Install)> Installs = new();
     private static bool _registered;
 
@@ -34,6 +35,7 @@ internal static class CoopModules
         => Frame.Add(new Entry(name, run, connectedOnly, needsWorld));
 
     private static void AddLate(string name, Action run) => Late.Add(new Entry(name, run, false, false));
+    private static void AddPlayerLeft(string name, Action<byte> run) => PlayerLeft.Add((name, run));
 
     public static void RunFrame(bool connected, bool inWorld)
     {
@@ -52,6 +54,12 @@ internal static class CoopModules
 
     public static void ResetBeforeLeavingSession() { foreach (var reset in ResetBeforeSession) reset(); }
     public static void ResetAfterLeavingSession() { foreach (var reset in ResetAfterSession) reset(); }
+
+    /// <summary>Tell every module that owns per-player state that a player left (their number will be reused).</summary>
+    public static void RunPlayerLeft(byte player)
+    {
+        foreach (var (name, run) in PlayerLeft) Prof.Run(name, () => run(player));
+    }
 
     public static void InstallAll(Harmony harmony)
     {
@@ -135,6 +143,15 @@ internal static class CoopModules
         ResetAfterSession.Add(WorldClock.Reset);
         ResetAfterSession.Add(AuctionSync.Reset);
         ResetAfterSession.Add(Friends.Reset);
+
+        // ---- a player left (the number is handed out again) ----
+        AddPlayerLeft("battlegrounds", Battlegrounds.OnPlayerLeft);
+        AddPlayerLeft("mobs", MobSync.OnPlayerLeft);
+        AddPlayerLeft("trade", Trade.OnPlayerLeft);
+        AddPlayerLeft("shell stats", ShellStats.OnPlayerLeft);
+        AddPlayerLeft("duel", Duel.OnPlayerLeft);
+        AddPlayerLeft("state sync", StateSync.OnPlayerLeft);
+        AddPlayerLeft("loot", GroupLoot.OnPlayerLeft);
 
         // ---- Harmony patches ----
         AddInstall("Chat bridge", ChatBridge.Install);

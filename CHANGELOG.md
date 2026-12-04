@@ -5,6 +5,18 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.9:**
+  - Fixes a dead mob standing alive at 1 HP when it was first seen dead (its death message came before the mob was known),
+    and a leaving player's mobs or kill credit lingering for the next player who gets their number.
+  - Fixes kill credit, quest offers, summons and duels being lost while a loading screen is up: they are held until the
+    world is ready (an offer nobody is waiting on any more still expires).
+  - Quest kill credit for a group member no longer depends on distance; XP and loot still need them within 100 m.
+  - A spawner nobody else is near now fills at once instead of waiting for the host's answer, and an owned spawner that
+    stayed empty is filled again a few times (one that already had its mobs is not filled again on a lease change).
+  - Group loot: valuable items leave the bag only after the host answers; if the host cannot count the report or does not
+    answer, they stay in the bag instead of disappearing. An empty bag is still removed.
+  - Internal cleanups: spawner fill, loot reports and reward ranges are in their own classes, and the pure parts
+    (held-message age, loot retries, fill watchdog, mob ids) are covered by tests.
 - **0.16.7.8:**
   - Fixes the Dungeon Finder showing only your own companions while you search with other players: the party size and
     the "members found" list now count the whole co-op group (each player and their companions).

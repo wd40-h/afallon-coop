@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AfallonCoop.Protocol;
+using AfallonCoop.World;
 using BLINK.RPGBuilder.Combat;
 using BLINK.RPGBuilder.Managers;
 using BLINK.RPGBuilder.UIElements;
@@ -30,9 +31,6 @@ internal static class GroupLoot
 {
     public const byte Kind = (byte)WorldKind.GroupLoot;
     private const byte OpFound = 1, OpStart = 2, OpChoice = 3, OpResult = 4, OpSettings = 5, OpFoundAck = 6;
-    private const byte Counted = 1, Duplicate = 2, NotCounted = 3; // the host's answer to a report
-    private const float AckWait = 4f;   // a report without an answer is sent again after this
-    private const int AckTries = 3;     // sent this often in all; then the items stay in the bag
     private const byte Pass = 0, Need = 1, Greed = 2;
     private const string MinRarity = "Rare"; // and the ones after it in the game's rarity order
     private const float HostGrace = 8f;       // after the roll timer, missing answers count as passes
@@ -171,94 +169,45 @@ internal static class GroupLoot
         if (found.Count == 0) return;
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFound); Writer.U32(mobKey); Writer.U8((byte)found.Count);
         foreach (var f in found) { Writer.I32(f.id); Writer.I32(f.count); Writer.Blob(f.data ?? Array.Empty<byte>()); }
-        Pending[mobKey] = new PendingReport { Report = Writer.Span.ToArray(), Bag = bag, Drain = drain, Release = release, Tries = 1, NextTry = Time.unscaledTime + AckWait };
+        Reports.Add(mobKey, Writer.Span.ToArray(), bag, drain, release, Time.unscaledTime);
         Send(ProtocolInfo.HostId);
         Plugin.ModLog.LogInfo($"Group loot: {found.Count} valuable item(s) from mob {mobKey:x8} reported to the host");
     }
 
     // ---------------- 1b. the host's answer ----------------
 
-    private sealed class PendingReport
-    {
-        public byte[] Report; public LootBag Bag; public Action Drain, Release;
-        public int Tries; public float NextTry;
-    }
-
     /// <summary>Reports waiting for the host's answer, by mob.</summary>
-    private static readonly Dictionary<uint, PendingReport> Pending = new();
-
-    private static void Run(Action action)
-    {
-        try { action?.Invoke(); } catch (Exception exception) { Safe.Warn("Group loot bag", exception); } // the bag may be gone already
-    }
+    private static readonly LootReports Reports = new();
 
     /// <summary>The host's answer to my report of this mob.</summary>
-    private static void OnFoundAck(uint mob, byte verdict)
+    private static void OnFoundAck(uint mob, LootVerdict verdict)
     {
-        if (!Pending.TryGetValue(mob, out var p)) return;
-        Pending.Remove(mob);
-        if (verdict == NotCounted)
-        {
-            // the host could not place this report (a grouped one may follow): the items stay for now, asked again
-            p.NextTry = Time.unscaledTime + AckWait;
-            Pending[mob] = p;
-            return;
-        }
-        Run(p.Drain);
-        Run(() => TidyBag(p.Bag));
-        Plugin.ModLog.LogInfo(verdict == Counted
+        var answered = Reports.Acknowledge(mob, verdict, Time.unscaledTime);
+        if (answered == null) return;
+        Plugin.ModLog.LogInfo(answered == LootVerdict.Counted
             ? $"Group loot: mob {mob:x8} counted, the group rolls for it"
             : $"Group loot: mob {mob:x8}: another report counts, my copy of its valuable items is gone");
     }
 
     /// <summary>A bag with nothing left in it goes (the game keeps an empty one standing otherwise).</summary>
-    private static void TidyBag(LootBag bag)
+    internal static void TidyBag(LootBag bag)
     {
         if (bag == null || bag.lootData == null) return;
         bag.CheckLootState();
         foreach (var l in bag.lootData) if (l != null && !l.looted) return;
         LootBag.AllActiveBags?.Remove(bag);
-        var component = (object)bag as Component;
+        // LootBag is a MonoBehaviour, but it comes from IL2CPP: TryCast is how its Component view is reached.
+        var component = bag.TryCast<Component>();
         if (component != null && component.gameObject != null) UnityEngine.Object.Destroy(component.gameObject);
     }
 
     /// <summary>Reports still waiting: ask again, and after the last try keep the items in the bag.</summary>
-    private static void TickPending(AfallonCoop.Session.CoopSession s)
-    {
-        if (Pending.Count == 0) return;
-        List<uint> due = null;
-        foreach (var kv in Pending) if (Time.unscaledTime >= kv.Value.NextTry) (due ??= new()).Add(kv.Key);
-        if (due == null) return;
-        foreach (var mob in due)
-        {
-            var p = Pending[mob];
-            if (p.Tries >= AckTries)
-            {
-                Pending.Remove(mob);
-                Run(p.Release);
-                Plugin.ModLog.LogWarning($"Group loot: no answer for mob {mob:x8}, its valuable items stay in the bag");
-                continue;
-            }
-            p.Tries++; p.NextTry = Time.unscaledTime + AckWait;
-            if (s.IsHost) { var r = new NetReader(p.Report); r.U8(); Receive(s.LocalId, ref r); }
-            else s.SendWorld(p.Report);
-        }
-    }
+    private static void TickPending() => Reports.Tick(Time.unscaledTime, Resend);
 
-    /// <summary>
-    /// Everything in the bag went to the group roll: drop it rather than leave an empty bag to open. Another
-    /// machine's copy of the same kill can make its own bag too; its items are already taken out here, so it does
-    /// not stay behind as a second, empty bag (the host keeps one report per kill).
-    /// </summary>
-    private static void DropEmptyBag(LootBag bag)
+    private static void Resend(byte[] payload)
     {
-        try
-        {
-            LootBag.AllActiveBags.Remove(bag);
-            var part = bag.TryCast<Component>();
-            if (part != null) UnityEngine.Object.Destroy(part.gameObject);
-        }
-        catch (Exception e) { Plugin.ModLog.LogWarning("Group loot bag: " + e.Message); }
+        Writer.Reset(); Writer.Bytes(payload);
+        Send(ProtocolInfo.HostId);
     }
 
     private static void Send(byte toHost)
@@ -286,6 +235,21 @@ internal static class GroupLoot
         public Dictionary<byte, string> Keys = new(); // lasting keys of those rolling: a winner who left gets it by mail
         public List<(byte player, int bot, string name, byte choice, int value)> Entries = new();
         public float Deadline;
+
+        /// <summary>This player is no longer waited for: count a pass. True when nobody is left to answer.</summary>
+        public bool PassPlayer(byte player)
+        {
+            if (!Waiting.Remove(player)) return false;
+            Entries.Add((player, -1, Groups.Name(player), Pass, 0));
+            return Waiting.Count == 0;
+        }
+
+        /// <summary>The roll timer ran out: everyone still waiting passes, and the roll resolves.</summary>
+        public void PassAll()
+        {
+            foreach (var p in Waiting) Entries.Add((p, -1, Groups.Name(p), Pass, 0));
+            Waiting.Clear();
+        }
     }
 
     private static readonly Dictionary<uint, Roll> Rolls = new();
@@ -299,9 +263,9 @@ internal static class GroupLoot
         var items = new List<(int id, int count, byte[] data)>();
         for (int i = 0; i < n; i++) items.Add((r.I32(), r.I32(), r.Blob()));
         var s = CoopManager.Session;
-        if (SeenMobs.ContainsKey(mob)) { FoundAck(from, mob, Duplicate); return; } // someone's report already counts for this kill
+        if (SeenMobs.ContainsKey(mob)) { FoundAck(from, mob, LootVerdict.Duplicate); return; } // someone's report already counts for this kill
         var g = s.GroupOf(from);
-        if (g == null || !s.Players.TryGetValue(from, out var finder)) { FoundAck(from, mob, NotCounted); return; } // asked again later
+        if (g == null || !s.Players.TryGetValue(from, out var finder)) { FoundAck(from, mob, LootVerdict.NotCounted); return; } // asked again later
         SeenMobs[mob] = Time.unscaledTime;
         float timer = 60f;
         try { timer = GameDatabase.Instance.GetEconomySettings().RollTimerDuration; } catch { /* no roll timer setting */ }
@@ -314,15 +278,15 @@ internal static class GroupLoot
             Writer.U8((byte)roll.Waiting.Count); foreach (var p in roll.Waiting) Writer.U8(p);
             Broadcast();
         }
-        FoundAck(from, mob, Counted);
+        FoundAck(from, mob, LootVerdict.Counted);
     }
 
     /// <summary>Host: tell the reporter what became of its report.</summary>
-    private static void FoundAck(byte to, uint mob, byte verdict)
+    private static void FoundAck(byte to, uint mob, LootVerdict verdict)
     {
         var s = CoopManager.Session;
         if (to == s.LocalId) { OnFoundAck(mob, verdict); return; }
-        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFoundAck); Writer.U8(to); Writer.U32(mob); Writer.U8(verdict);
+        Writer.Reset(); Writer.U8(Kind); Writer.U8(OpFoundAck); Writer.U8(to); Writer.U32(mob); Writer.U8((byte)verdict);
         s.SendWorld(Writer.Span);
     }
 
@@ -343,7 +307,7 @@ internal static class GroupLoot
     {
         var s = CoopManager.Session;
         if (s == null) return;
-        TickPending(s);
+        TickPending();
         if (!s.IsHost) return;
         if (Time.unscaledTime > _nextSettings && Masks.Count > 0)
         {
@@ -355,7 +319,7 @@ internal static class GroupLoot
         if (Rolls.Count == 0) return;
         List<Roll> due = null;
         foreach (var r in Rolls.Values) if (Time.unscaledTime > r.Deadline) (due ??= new()).Add(r);
-        if (due != null) foreach (var r in due) { foreach (var p in r.Waiting) r.Entries.Add((p, -1, Groups.Name(p), Pass, 0)); r.Waiting.Clear(); Resolve(r); }
+        if (due != null) foreach (var r in due) { r.PassAll(); Resolve(r); }
     }
 
     /// <summary>Host: a player left. The rolls waiting for them count it as a pass instead of waiting out the timer.</summary>
@@ -366,9 +330,8 @@ internal static class GroupLoot
         List<Roll> done = null;
         foreach (var r in Rolls.Values)
         {
-            if (!r.Waiting.Remove(player)) continue;
-            r.Entries.Add((player, -1, Groups.Name(player), Pass, 0));
-            if (r.Waiting.Count == 0) (done ??= new()).Add(r);
+            if (!r.PassPlayer(player)) continue;
+            (done ??= new()).Add(r);
         }
         if (done != null) foreach (var r in done) Resolve(r);
     }
@@ -383,8 +346,7 @@ internal static class GroupLoot
     /// <summary>Session over: open windows, their temp data and the host's rolls go.</summary>
     public static void Reset()
     {
-        foreach (var p in new List<PendingReport>(Pending.Values)) Run(p.Release); // nobody answers any more: the items stay
-        Pending.Clear();
+        Reports.ReleaseAll(); // nobody answers any more: the items stay
         foreach (var m in new List<Mine>(Open.Values))
         {
             if (m.Entry != null) CloseSlot(m);
@@ -563,7 +525,7 @@ internal static class GroupLoot
             case OpFound: if (s.IsHost) HostFound(from, ref r); break;
             case OpChoice: if (s.IsHost) HostChoice(from, ref r); break;
             case OpStart: if (from == ProtocolInfo.HostId) OnStart(ref r); break;
-            case OpFoundAck: { byte to = r.U8(); uint mob = r.U32(); byte verdict = r.U8(); if (from == ProtocolInfo.HostId && to == s.LocalId) OnFoundAck(mob, verdict); break; }
+            case OpFoundAck: { byte to = r.U8(); uint mob = r.U32(); var verdict = (LootVerdict)r.U8(); if (from == ProtocolInfo.HostId && to == s.LocalId) OnFoundAck(mob, verdict); break; }
             case OpResult: if (from == ProtocolInfo.HostId) OnResult(ref r); break;
         }
     }
