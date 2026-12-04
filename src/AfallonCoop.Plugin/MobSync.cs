@@ -998,6 +998,16 @@ internal static class MobSync
         return false;
     }
 
+    /// <summary>Quest credit: the local player took part, or a member of their group did, at any distance.</summary>
+    private static bool LocalParticipatedForQuest(CombatEntity e)
+    {
+        if (Session == null || !Participants.TryGetValue(e.Pointer, out var p)) return false;
+        if (p.Contains(Session.LocalId)) return true;
+        var at = e.transform.position;
+        foreach (var who in p) if (Groups.SharesKill(who, at, Groups.QuestRange)) return true;
+        return false;
+    }
+
     private static void AddParticipant(CombatEntity mob, byte player)
     {
         if (!Participants.TryGetValue(mob.Pointer, out var set)) Participants[mob.Pointer] = set = new HashSet<byte>();
@@ -2024,13 +2034,13 @@ internal static class MobSync
             return false;
         }
 
-        /// <summary>Quest kill credit (an event on the mob, fired whoever killed it): only for participants.</summary>
+        /// <summary>Quest kill credit (an event on the mob, fired whoever killed it): participants and their group, at any distance.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(PixelCrushers.RPGBuilderSupport.CombatEntityEvent), "OnEntityDied")]
         private static bool QuestCreditOnlyParticipants(CombatEntity __0)
         {
             if (!Active || !IsSynced(__0) || IsPetEntity(__0)) return true;
-            return LocalParticipated(__0);
+            return LocalParticipatedForQuest(__0);
         }
     }
 }

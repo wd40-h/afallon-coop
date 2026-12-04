@@ -21,6 +21,12 @@ internal static class Groups
     /// <summary>Group members this close to a kill share it (XP, loot, quest credit), as in WoW.</summary>
     public const float RewardRange = 100f;
 
+    /// <summary>
+    /// Quest kill credit reaches group members at any distance (only as far as the mob exists on their machine): a quest
+    /// counts a kill only for the ones who have it, so a far member without that quest gets nothing from it.
+    /// </summary>
+    public const float QuestRange = float.PositiveInfinity;
+
     private static float _nextBotCount;
 
     public static void Wire(AfallonCoop.Session.CoopSession s)
@@ -123,12 +129,15 @@ internal static class Groups
     }
 
     /// <summary>Same group, and close enough to share a kill.</summary>
-    public static bool SharesKill(byte participant, Vector3 at)
+    public static bool SharesKill(byte participant, Vector3 at) => SharesKill(participant, at, RewardRange);
+
+    /// <summary>Same group, and within <paramref name="range"/> of the kill.</summary>
+    public static bool SharesKill(byte participant, Vector3 at, float range)
     {
         var s = CoopManager.Session;
         var me = GameInfo.Player;
         if (s == null || me == null || participant == s.LocalId || !s.InSameGroup(participant, s.LocalId)) return false;
-        return Vector3.Distance(me.transform.position, at) <= RewardRange;
+        return Vector3.Distance(me.transform.position, at) <= range;
     }
 
     public static string Describe()
