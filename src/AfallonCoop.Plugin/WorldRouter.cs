@@ -14,17 +14,22 @@ internal static class WorldRouter
 
     private static readonly Dictionary<WorldKind, Handler> Handlers = new();
     private static readonly HashSet<WorldKind> Deferred = new();
+    private static readonly Dictionary<WorldKind, float> HeldMaxAge = new();
     private static readonly HashSet<WorldKind> UnknownLogged = new();
     private static bool _registered;
 
     /// <summary>Register a handler. <paramref name="deferWhileLoading"/> keeps the payload until the world is ready.</summary>
-    public static void Register(WorldKind kind, Handler handler, bool deferWhileLoading = false)
+    public static void Register(WorldKind kind, Handler handler, bool deferWhileLoading = false, float maxHeldAge = 0f)
     {
         if (Handlers.ContainsKey(kind))
             Plugin.ModLog.LogWarning($"World kind {kind} ({(byte)kind}) registered twice; the last one wins");
         Handlers[kind] = handler;
         if (deferWhileLoading) Deferred.Add(kind);
+        if (maxHeldAge > 0f) HeldMaxAge[kind] = maxHeldAge;
     }
+
+    /// <summary>How long a held payload of this kind stays worth handling (seconds); 0 = always.</summary>
+    public static float MaxHeldAge(WorldKind kind) => HeldMaxAge.TryGetValue(kind, out var age) ? age : 0f;
 
     /// <summary>Whether this kind is held while the world loads (trade, mail, auction... must not be lost).</summary>
     public static bool ShouldDefer(WorldKind kind) => Deferred.Contains(kind);
@@ -46,7 +51,7 @@ internal static class WorldRouter
         Register(WorldKind.MobState, MobSync.ReceiveStates);
         Register(WorldKind.MobGone, MobSync.ReceiveGone);
         Register(WorldKind.MobHit, MobSync.ReceiveHit);
-        Register(WorldKind.MobDied, MobSync.ReceiveDied);
+        Register(WorldKind.MobDied, MobSync.ReceiveDied, deferWhileLoading: true, maxHeldAge: 20f); // the kill's credit
         Register(WorldKind.PlayerHit, MobSync.ReceivePlayerHit);
         Register(WorldKind.MobHeal, MobSync.ReceiveHeal);
         Register(WorldKind.MobResurrect, MobSync.ReceiveResurrect);
@@ -61,9 +66,9 @@ internal static class WorldRouter
         // Feature modules. The deferred ones are payloads that must survive a loading screen.
         Register(WorldKind.WorldClock, WorldClock.Receive);
         Register(WorldKind.Trade, Trade.Receive, deferWhileLoading: true);
-        Register(WorldKind.Summon, Summon.Receive);
+        Register(WorldKind.Summon, Summon.Receive, deferWhileLoading: true, maxHeldAge: 30f);
         Register(WorldKind.Inspect, Inspect.Receive);
-        Register(WorldKind.Duel, Duel.Receive);
+        Register(WorldKind.Duel, Duel.Receive, deferWhileLoading: true, maxHeldAge: 20f);
         Register(WorldKind.GroupLoot, GroupLoot.Receive, deferWhileLoading: true);
         Register(WorldKind.Meter, MeterSync.Receive);
         Register(WorldKind.Auction, AuctionSync.Receive, deferWhileLoading: true);
@@ -79,7 +84,7 @@ internal static class WorldRouter
         Register(WorldKind.BossHeroic, BossPhases.ReceiveHeroic);
         Register(WorldKind.Flight, FlightVisual.Receive);
         Register(WorldKind.PlayerActions, PlayerActions.Receive);
-        Register(WorldKind.QuestShare, QuestShare.Receive);
+        Register(WorldKind.QuestShare, QuestShare.Receive, deferWhileLoading: true, maxHeldAge: 60f);
         Register(WorldKind.Challenges, Challenges.Receive);
         Register(WorldKind.Mail, Mail.Receive, deferWhileLoading: true);
         Register(WorldKind.Battlegrounds, Battlegrounds.Receive);

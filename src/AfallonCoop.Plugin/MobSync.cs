@@ -113,7 +113,9 @@ internal static class MobSync
     }
 
     private static readonly Dictionary<IntPtr, Owned> OwnedByPtr = new();
-    private static uint _nextNetId;
+    // Ids are the owner's player number plus this counter. A number is handed out again after a player leaves, so a
+    // fresh run starts the counter somewhere random: the new player's mobs do not reuse the ids of the old one's.
+    private static uint _nextNetId = (uint)new System.Random().Next(0, 0x7FFFFF);
     private static float _nextScan, _nextStream;
     private static readonly HashSet<uint> Interest = new();
     private static readonly NetWriter Writer = new();
@@ -652,6 +654,8 @@ internal static class MobSync
         public readonly AnimParamState Params = new(); public List<AnimLayer> Layers = new();
         public bool Dead, DeathPlayed;
         public float HeardAt = Time.unscaledTime;
+        public int NpcId;        // 0 = not known (a copy made from our own mob)
+        public float DeadSince;  // when its owner first reported it dead and no death message had come (0 = not dead)
     }
 
     /// <summary>
@@ -692,7 +696,7 @@ internal static class MobSync
         Copies.TryGetValue(netId, out var c) && c.E != null && !c.E.WasCollected && !c.DeathPlayed ? c.E : null;
 
     /// <summary>Messages carrying items or gold that came while this player was loading: the sender already paid.</summary>
-    private static readonly List<(byte from, byte[] data)> Held = new();
+    private static readonly List<(byte from, byte[] data, float at)> Held = new();
 
     private static void ReplayHeld()
     {
@@ -700,14 +704,19 @@ internal static class MobSync
         var held = Held.ToArray();
         Held.Clear();
         Plugin.ModLog.LogInfo($"Mob sync: {held.Length} message(s) held while loading, handled now");
-        foreach (var (from, data) in held) Receive(from, data);
+        foreach (var (from, data, at) in held)
+        {
+            float maxAge = data.Length > 0 ? WorldRouter.MaxHeldAge((WorldKind)data[0]) : 0f;
+            if (maxAge > 0f && Time.unscaledTime - at > maxAge) continue; // an offer or a request nobody is waiting on any more
+            Receive(from, data);
+        }
     }
 
     public static void Receive(byte from, byte[] data)
     {
         if (!Active)
         {
-            if (Session != null && data.Length > 0 && WorldRouter.ShouldDefer((WorldKind)data[0])) Held.Add((from, data));
+            if (Session != null && data.Length > 0 && WorldRouter.ShouldDefer((WorldKind)data[0])) Held.Add((from, data, Time.unscaledTime));
             return;
         }
         ReplayHeld(); // in the order they came
@@ -760,6 +769,8 @@ internal static class MobSync
 
             if (IsPetKey(spawner, out var petOf)) { if (petOf != from) continue; }
             else if (spawner != NoSpawner && Session.LeaseOwner(spawner) != from) continue; // stale stream from a former owner
+            if (Copies.TryGetValue(netId, out var stale) && (stale.Spawner != spawner || (stale.NpcId != 0 && stale.NpcId != npcId)))
+                DestroyCopy(stale); // an old mob's id, taken by a new one: not the same mob
             if (!Copies.TryGetValue(netId, out var c))
             {
                 c = CreateCopy(from, netId, spawner, npcId, new Vector3(x, y, z), rotY, parent);
@@ -775,6 +786,15 @@ internal static class MobSync
             layers.AddRange(ls); // into the copy's own list: a state update must not hand the GC a list per mob per packet
             c.Dead = (flags & 1) != 0;
             if (!c.Dead && c.DeathPlayed && hp > 0f) Revive(c, hp, maxHp); // alive again on its owner (resurrected, respawned)
+            if (!c.Dead) c.DeadSince = 0f;
+            else if (!c.DeathPlayed)
+            {
+                // Dead on its owner but no death message here (it died before this machine knew it, or while loading):
+                // without this it stands there alive at 1 HP for as long as the corpse lasts. The death message may
+                // still be on its way (the stream is not ordered with it), so it gets a moment; nobody earns anything.
+                if (c.DeadSince <= 0f) c.DeadSince = Time.unscaledTime;
+                else if (Time.unscaledTime - c.DeadSince > DeathGrace) PlayDeath(c, new HashSet<byte>());
+            }
             ApplyHealthAndLevel(c, hp, maxHp, level);
             if (hasTarget) ApplyTarget(c, targetKind, targetId);
             if (hasForm) { ApplyForm(c, formEffect, formRank); ApplyMount(c, mountEffect, mountRank); }
@@ -783,6 +803,8 @@ internal static class MobSync
             try { c.E.InCombat = (flags & 2) != 0; } catch (Exception exception) { Safe.Warn("Mob combat state", exception); } // in combat as on the owner (weapons drawn, combat music, nameplates)
         }
     }
+
+    private const float DeathGrace = 1.5f;
 
     private static Copy CreateCopy(byte owner, uint netId, uint spawnerKey, int npcId, Vector3 pos, float rotY, uint parent)
     {
@@ -826,7 +848,7 @@ internal static class MobSync
         finally { _creatingCopy = false; }
         var m = e?.TryCast<MobCombatEntity>();
         if (m == null) return null;
-        var c = new Copy { NetId = netId, Spawner = spawnerKey, Owner = owner, Bot = bot, Parent = parent, E = m, Ptr = m.Pointer, Anim = m.ThisAnimator ?? m.GetComponentInChildren<Animator>() };
+        var c = new Copy { NetId = netId, NpcId = npcId, Spawner = spawnerKey, Owner = owner, Bot = bot, Parent = parent, E = m, Ptr = m.Pointer, Anim = m.ThisAnimator ?? m.GetComponentInChildren<Animator>() };
         SetBrain(m, false);
         if (sp != null && sp.CurrentNPCs != null && !sp.CurrentNPCs.Contains(m)) sp.CurrentNPCs.Add(m); // the spawner cleans it up with its own
         Copies[netId] = c;
@@ -1232,10 +1254,17 @@ internal static class MobSync
         int n = r.U8();
         var set = new HashSet<byte>();
         for (int i = 0; i < n; i++) set.Add(r.U8());
-        if (!Copies.TryGetValue(id, out var c) || c.E == null || c.E.WasCollected || c.DeathPlayed) return;
+        if (!Copies.TryGetValue(id, out var c)) return;
+        PlayDeath(c, set);
+    }
+
+    /// <summary>A copy dies here the game's way; <paramref name="earned"/> are the players who earned it (rewards only if we are one).</summary>
+    private static void PlayDeath(Copy c, HashSet<byte> earned)
+    {
+        if (c.E == null || c.E.WasCollected || c.DeathPlayed) return;
         c.DeathPlayed = true;
         if (Battlegrounds.Defeated(c.E)) return; // a battleground's defeat: down until its owner brings it back
-        Participants[c.E.Pointer] = set;
+        Participants[c.E.Pointer] = earned;
         try { CombatUtilities.SetCurrentStatValue(c.E, HealthStat, 0f); } catch (Exception exception) { Safe.Warn("Mob death health", exception); }
         _authorizedDeath = true;
         try { c.E.EntityDeath(); }
@@ -1493,6 +1522,7 @@ internal static class MobSync
     public static void OnPlayerLeft(byte player)
     {
         RecruitedBy.Remove(player);
+        foreach (var set in Participants.Values) set?.Remove(player); // the number is handed out again: no credit for the next one
         foreach (var c in new List<Copy>(Copies.Values))
             if (c.Owner == player && (c.Spawner == NoSpawner || IsPetKey(c.Spawner, out _))) DestroyCopy(c);
     }

@@ -272,6 +272,21 @@ internal static class GroupLoot
         if (due != null) foreach (var r in due) { foreach (var p in r.Waiting) r.Entries.Add((p, -1, Groups.Name(p), Pass, 0)); r.Waiting.Clear(); Resolve(r); }
     }
 
+    /// <summary>Host: a player left. The rolls waiting for them count it as a pass instead of waiting out the timer.</summary>
+    public static void OnPlayerLeft(byte player)
+    {
+        var s = CoopManager.Session;
+        if (s == null || !s.IsHost || Rolls.Count == 0) return;
+        List<Roll> done = null;
+        foreach (var r in Rolls.Values)
+        {
+            if (!r.Waiting.Remove(player)) continue;
+            r.Entries.Add((player, -1, Groups.Name(player), Pass, 0));
+            if (r.Waiting.Count == 0) (done ??= new()).Add(r);
+        }
+        if (done != null) foreach (var r in done) Resolve(r);
+    }
+
     /// <summary>Only old kills go: a late report of a recent one must still find it.</summary>
     private static void PruneSeen()
     {
