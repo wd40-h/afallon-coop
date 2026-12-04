@@ -7,7 +7,7 @@ using UnityEngine;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// "Share" a quest from the quest journal with the group (WoW-like): each group player in the world who can take it
+/// "Share" a quest from the quest journal with the group: each group player in the world who can take it
 /// (neither on it nor ever done with it, its requirements met) gets the game's own quest window offering it,
 /// Accept as from its giver; whoever shared hears who took it and who could not.
 /// </summary>

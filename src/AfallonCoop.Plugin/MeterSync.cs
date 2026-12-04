@@ -10,7 +10,7 @@ namespace AfallonCoop.Plugin;
 
 /// <summary>
 /// The game's damage meter (DPSMeterManager) counts only the local player and their pets, per encounter (the local
-/// player's combat). In a group, as in WoW, it is the group's:
+/// player's combat). In a group it is the group's:
 ///  - each machine tells its group what its meter counted for its player and its bots (damage and healing, every half
 ///    second); the others add it to their own meter with the game's AddAmount, on that player's shell and that bot's
 ///    copy;

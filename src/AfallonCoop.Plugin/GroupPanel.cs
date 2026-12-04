@@ -184,7 +184,7 @@ internal static class GroupPanel
         UiKit.StripLocalization(w);
         Transform T(string path) => w.transform.Find(path);
         foreach (var gone in new[] { "Search friends" }) { var t = T(gone); if (t != null) Object.DestroyImmediate(t.gameObject); }
-        // the window's two tabs: the members, and what the group rolls for (WoW's loot settings)
+        // the window's two tabs: the members, and what the group rolls for (the group's loot settings)
         _membersTab = Retarget(T("Friends tab"), "Members");
         _lootTab = Retarget(T("Find tab"), "Loot");
         _membersTab?.onClick.AddListener(UiKit.Action(() => { _page = 0; _selected = null; Build(); }));

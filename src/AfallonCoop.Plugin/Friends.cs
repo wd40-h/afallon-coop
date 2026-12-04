@@ -9,7 +9,7 @@ using UnityEngine;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// Players in the game's own Friends window (made for adventurer bots), WoW-like:
+/// Players in the game's own Friends window (made for adventurer bots):
 ///  - "Friends" lists the player friends first (online ones, i.e. in this session, before offline ones), then the
 ///    game's adventurer friends; the row's button invites an online friend to the group; "Remove" forgets one;
 ///  - "Find adventurers" lists the players of this session first (the row's button adds them as friends);
@@ -23,7 +23,7 @@ internal static class Friends
     private sealed class Friend { public string Key = "", Name = ""; public int Level; public string Class = ""; }
 
     private static readonly List<Friend> List = new();
-    private static string _loadedFor; // friends are per character, as in WoW
+    private static string _loadedFor; // friends are per character
     private static string Me => GameInfo.Character?.CharacterName ?? "";
     private static string FilePath => Path.Combine(BepInEx.Paths.ConfigPath, "AfallonCoop.friends." + SafeName(Me) + ".txt");
 

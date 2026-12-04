@@ -12,7 +12,7 @@ using UnityEngine;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// Group loot in a group's dungeon, WoW-like. Everyone keeps their own loot (each machine's kill drops its own bag),
+/// Group loot in a group's dungeon. Everyone keeps their own loot (each machine's kill drops its own bag),
 /// except valuable items: armor and weapons (the game's rollable types) of Rare rarity or better drop once for the
 /// group and are rolled for, with the game's own roll window and rules.
 ///  1. Whoever gets a bag with valuable items holds them back and tells the host what dropped from that mob; the host
@@ -374,7 +374,7 @@ internal static class GroupLoot
         bool mailed = false;
         if (best >= 0)
         {
-            // the winner (or their bot's player) left meanwhile: kept on the host and mailed when they are back, as in WoW
+            // the winner (or their bot's player) left meanwhile: kept on the host and mailed when they are back
             byte w = roll.Entries[best].player;
             var s = CoopManager.Session;
             if (roll.Keys.TryGetValue(w, out var key) && !string.IsNullOrEmpty(key) && (!s.Players.TryGetValue(w, out var p) || p.Key != key))

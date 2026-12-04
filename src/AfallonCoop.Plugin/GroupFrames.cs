@@ -51,7 +51,7 @@ internal static class GroupFrames
                 Vital? hp = null;
                 if (vit != null) foreach (var v in vit.Values) { hp = v; break; }
                 var far = slots[used++];
-                // far: their portrait, greyed (WoW-like); disconnected: marked
+                // far: their portrait, greyed; disconnected: marked
                 Manual(far, mem.Online ? Groups.Name(mem.Id) : mem.Name, hp, mem.Online ? null : "OFFLINE", mem.Online ? ClassIcon(mem.Id) : null);
                 if (mem.Online && far.thisCG != null) FarSlots[far.thisCG.Pointer] = mem.Id;
             }
@@ -95,7 +95,7 @@ internal static class GroupFrames
         Groups.OpenFarMenu(player);
     }
 
-    /// <summary>A frame for a member with no entity here: name, last health, dimmed, with a status mark (WoW-like).</summary>
+    /// <summary>A frame for a member with no entity here: name, last health, dimmed, with a status mark.</summary>
     private static void Manual(CompanionDisplayManager.CompanionUISlot slot, string name, Vital? hp, string status, UnityEngine.Sprite icon = null)
     {
         slot.AssignedEntity = null;
@@ -118,7 +118,7 @@ internal static class GroupFrames
     private static readonly HashSet<IntPtr> MarkSeen = new();
     private static readonly List<IntPtr> MarkStale = new();
 
-    /// <summary>A status mark over the portrait ("OFFLINE" in red, like WoW's disconnect icon), or none.</summary>
+    /// <summary>A status mark over the portrait ("OFFLINE" in red, like a disconnect icon), or none.</summary>
     private static void Overlay(CompanionDisplayManager.CompanionUISlot slot, string status)
     {
         if (slot?.thisCG == null) return;

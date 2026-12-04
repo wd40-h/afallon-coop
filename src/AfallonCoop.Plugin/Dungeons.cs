@@ -10,12 +10,12 @@ using UnityEngine;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// Dungeons are instances, WoW-like: the scene of a dungeon is shared only by one co-op group (or one player outside
+/// Dungeons are instances: the scene of a dungeon is shared only by one co-op group (or one player outside
 /// a group). For the mod a dungeon is "scene#instance" (<see cref="Place"/>): spawner keys, who sees whom and whose mob
 /// copies appear all go by it, so two groups in the same dungeon scene never meet nor share its mobs.
 ///
 /// The instance is fixed when the scene is entered (the group's at that moment): joining or leaving a group inside a
-/// dungeon does not move anyone to another instance; they leave and come back, as in WoW.
+/// dungeon does not move anyone to another instance; they leave and come back.
 /// </summary>
 internal static class Dungeons
 {

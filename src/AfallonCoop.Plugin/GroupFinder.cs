@@ -11,7 +11,7 @@ using UnityEngine;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// The game's Dungeon Finder for a co-op group (WoW-like):
+/// The game's Dungeon Finder for a co-op group:
 ///  - only the leader queues; the finder counts the roles of the whole group (players and their bots) and fills the
 ///    missing ones with bots, which join the leader (copies for everyone else);
 ///  - when the leader's finder has a group, every member gets the game's own invitation (same dungeon, same countdown);

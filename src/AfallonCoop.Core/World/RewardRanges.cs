@@ -6,7 +6,7 @@ namespace AfallonCoop.World;
 /// </summary>
 public static class RewardRanges
 {
-    /// <summary>Group members this close to a kill share its XP and loot, as in WoW.</summary>
+    /// <summary>Group members this close to a kill share its XP and loot.</summary>
     public const float Kill = 100f;
 
     /// <summary>Quest kill credit reaches the group at any distance (only as far as the mob exists on their machine).</summary>

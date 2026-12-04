@@ -1004,7 +1004,7 @@ internal static class MobSync
         return false;
     }
 
-    /// <summary>XP and loot: the local player took part, or a group member did near the kill (WoW-like sharing).</summary>
+    /// <summary>XP and loot: the local player took part, or a group member did near the kill.</summary>
     private static bool LocalParticipated(CombatEntity e) => LocalParticipated(e, RewardRanges.Kill);
 
     /// <summary>Quest credit: the local player took part, or a group member did, at any distance.</summary>
@@ -1345,7 +1345,7 @@ internal static class MobSync
     public static bool IsForeignPet(CombatEntity e) =>
         e != null && Copies.TryGetValue(NetIdOf(e), out var c) && (c.Parent != 0 || IsPetKey(c.Spawner, out _));
 
-    // ---------------- phasing (WoW-like) ----------------
+    // ---------------- phasing ----------------
     //
     // Quests change the world per player: taking Darian's quest runs the game action "kill NPC #172" (the quest giver
     // leaves) and summons a companion that follows the player. In a shared world the giver stays for everyone else:

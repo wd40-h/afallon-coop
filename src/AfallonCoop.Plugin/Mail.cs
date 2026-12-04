@@ -13,7 +13,7 @@ using Object = UnityEngine.Object;
 namespace AfallonCoop.Plugin;
 
 /// <summary>
-/// Letters between players at the game's mailboxes, as in WoW: the mailbox window gets two tabs, "Inbox" (the game's
+/// Letters between players at the game's mailboxes: the mailbox window gets two tabs, "Inbox" (the game's
 /// own) and "Send Mail": to a player of the session or a friend, a subject, the letter, up to <see cref="Slots"/> items
 /// (dragged from the bags or right-clicked there) and gold. The items and gold leave the sender's bags at once (as
 /// posting at the auction does); the host delivers the letter as it delivers the market's mail: into the recipient's
@@ -196,7 +196,7 @@ internal static class Mail
             InboxParts.Add(c.gameObject);
         }
 
-        // the tabs, under the window as in WoW
+        // the tabs, under the window
         var tabTemplate = ah.Tabs != null && ah.Tabs.Length > 0 ? ah.Tabs[0] : p.CollectButton;
         _inboxTab = Tab(tabTemplate, panel, "Inbox", 0, ShowInbox);
         _sendTab = Tab(tabTemplate, panel, "Send Mail", 1, ShowSend);
@@ -673,7 +673,7 @@ internal static class Mail
             catch (Exception e) { Plugin.ModLog.LogWarning("Mail drop: " + e.Message); return true; }
         }
 
-        /// <summary>Right-click in the bags while writing a letter: onto the letter (as in WoW), not used.</summary>
+        /// <summary>Right-click in the bags while writing a letter: onto the letter, not used.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(ItemSlotHolder), nameof(ItemSlotHolder.OnPointerClick))]
         private static bool RightClickOntoLetter(ItemSlotHolder __instance, PointerEventData __0)
