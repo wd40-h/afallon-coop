@@ -276,17 +276,19 @@ internal static class Friends
             catch (Exception e) { Plugin.ModLog.LogWarning("Friends list: " + e.Message); }
         }
 
-        /// <summary>A player's row button: the game would look for an adventurer behind it.</summary>
+        /// <summary>
+        /// A player's row button: the game would look for an adventurer behind it (and only nearby). The button must
+        /// follow the row's tab, not its selection: Bind(listing, selected, discover), so the tab is the third argument.
+        /// </summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(AdventurerFriendRow), nameof(AdventurerFriendRow.Bind))]
-        private static void Bound(AdventurerFriendRow __instance, FriendListing __0, bool __1)
+        private static void Bound(AdventurerFriendRow __instance, FriendListing __0, bool __2)
         {
             try
             {
                 if (__0 == null || CoopManager.Session == null || !Rows.TryGetValue(__0.Key, out var row) || __instance.ActionButton == null) return;
-                var s = CoopManager.Session;
                 bool online = row.player != 255;
-                __instance.ActionButton.interactable = __1 ? online && !__0.IsFriend : CannotInvite(__0.Key) == null;
+                __instance.ActionButton.interactable = __2 ? online && !__0.IsFriend : CannotInvite(__0.Key) == null;
             }
             catch { /* the row is gone */ }
         }

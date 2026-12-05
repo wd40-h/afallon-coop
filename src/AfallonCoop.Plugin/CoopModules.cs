@@ -111,6 +111,7 @@ internal static class CoopModules
         AddFrame("indexes", () => { AssetIndex.BuildIfNeeded(); EntryIndex.BuildIfNeeded(); },
             connectedOnly: true, needsWorld: true);
         AddFrame("menu", MainMenuUI.Update);
+        AddFrame("teleport cast", TeleportCast.Update, connectedOnly: true, needsWorld: true);
         AddFrame("hud", Hud.Update);
 #if DEBUG // F6/F7/F8 and the test scripts' command file
         AddFrame("devtools", DevTools.Update);
@@ -143,6 +144,7 @@ internal static class CoopModules
         ResetAfterSession.Add(WorldClock.Reset);
         ResetAfterSession.Add(AuctionSync.Reset);
         ResetAfterSession.Add(Friends.Reset);
+        ResetAfterSession.Add(TeleportCast.Reset);
 
         // ---- a player left (the number is handed out again) ----
         AddPlayerLeft("battlegrounds", Battlegrounds.OnPlayerLeft);

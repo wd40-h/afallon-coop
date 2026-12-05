@@ -79,11 +79,30 @@ internal static class Summon
         { Hud.Notify("Cannot travel: " + why); return; }
         Header(OpWhere, player);
         CoopManager.Session.SendWorld(Writer.Span);
+        int gen = ++_travelGen; // a newer request makes the previous cast's cancel a no-op
         _travel = (player, Time.unscaledTime);
+        _travelAt = null;
+        _travelReady = false;
+        // The bar runs while the answer is on its way; the move needs both (the answer says where, the bar says when).
+        // With no bar (0 seconds) it is full at once.
+        TeleportCast.Begin($"Travelling to {Groups.Name(player)}", () => { _travelReady = true; TryTravel(); },
+            cancelled: () => { if (gen != _travelGen) return; _travel = null; _travelAt = null; _travelReady = false; });
+    }
+
+    private static bool _travelReady;
+    private static (string place, Vector3 pos)? _travelAt;
+
+    /// <summary>Go once both the bar is full and the other player has said where they are.</summary>
+    private static void TryTravel()
+    {
+        if (!_travelReady || _travel is not { } t || _travelAt is not { } at) return;
+        _travel = null; _travelAt = null;
+        Go(t.player, at.place, at.pos, Groups.Name(t.player));
     }
 
     /// <summary>"Travel to" asked of this player: only their answer, soon, moves me (a late one would pull me out mid-fight).</summary>
     private static (byte player, float at)? _travel;
+    private static int _travelGen; // tells a replaced request's cancel from the current one
 
     public static void Receive(byte from, ref NetReader r)
     {
@@ -113,9 +132,9 @@ internal static class Summon
             {
                 string place = r.Str();
                 var pos = new Vector3(r.F32(), r.F32(), r.F32());
-                if (_travel is not { } t || t.player != from || Time.unscaledTime - t.at > 10f) return;
-                _travel = null;
-                Go(from, place, pos, Groups.Name(from));
+                if (_travel is not { } t || t.player != from || Time.unscaledTime - t.at > 10f + Plugin.CfgTeleportCast.Value) return;
+                _travelAt = (place, pos);
+                TryTravel();
                 break;
             }
         }
@@ -135,7 +154,14 @@ internal static class Summon
 
     private static void GoToSummon(byte other, string place, Vector3 pos, string who, float askedAt)
     {
-        if (Time.unscaledTime - askedAt <= SummonStale) { Go(other, place, pos, who); return; }
+        if (Time.unscaledTime - askedAt <= SummonStale)
+        {
+            _pending = null;
+            // Accepting a summon drops a "travel to" still on its way: one move is cast at a time.
+            ++_travelGen; _travel = null; _travelAt = null; _travelReady = false;
+            TeleportCast.Begin($"Summoned by {who}", () => Go(other, place, pos, who)); // Go looks again at what is allowed by then
+            return;
+        }
         _pending = null;
         Hud.Notify($"{who}'s summon is old: going to where they are now");
         TravelTo(other); // asks where they are now

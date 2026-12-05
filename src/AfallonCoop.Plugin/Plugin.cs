@@ -18,7 +18,7 @@ public class Plugin : BasePlugin
 {
     public const string Guid = "afallon.coop";
     public const string Name = "AfallonCoop";
-    public const string Version = "0.16.7.10";
+    public const string Version = "0.16.7.11";
 
     internal static ManualLogSource ModLog;
     internal static string Dir;
@@ -30,6 +30,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<string> CfgLastAddress;
     internal static ConfigEntry<string> CfgHostPassword, CfgJoinPassword;
     internal static ConfigEntry<bool> CfgShowDebug;
+    internal static ConfigEntry<float> CfgTeleportCast;
     internal static ConfigEntry<string> CfgClientId;
     internal static ConfigEntry<bool> CfgStealthTranslucent;
     internal static ConfigEntry<int> CfgSimPing, CfgSimJitter;
@@ -52,6 +53,7 @@ public class Plugin : BasePlugin
         CfgHostPassword = Config.Bind("Network", "HostPassword", "", "When you host: players must enter it to join. Empty = anyone you invite or who finds the game.");
         CfgJoinPassword = Config.Bind("Network", "JoinPassword", "", "When you join: the host's password, if it has one.");
         CfgShowDebug = Config.Bind("General", "ShowDebug", false, "Show the co-op status line (players, ping, traffic) in the corner. Also in Esc > CO-OP INFO.");
+        CfgTeleportCast = Config.Bind("General", "TeleportCastSeconds", 3f, new ConfigDescription("Seconds of the cast bar before a summon or 'travel to' moves you (moving or being hurt stops it). 0 = move at once.", new AcceptableValueRange<float>(0f, 15f)));
         CfgClientId = Config.Bind("Network", "ClientId", "", "This install's own id, made automatically: lets a host recognise you when you reconnect (LAN/IP). Do not copy it to another PC.");
         CfgSimPing = Config.Bind("Testing", "SimulatedPingMs", 0, "Imitate a slower network: extra round-trip time in ms (set on both machines). 0 = off.");
         CfgSimJitter = Config.Bind("Testing", "SimulatedJitterMs", 0, "Imitated random extra delay per packet, ms.");

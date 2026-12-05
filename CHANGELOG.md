@@ -5,6 +5,13 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.11:**
+  - Adds a cast bar before a summon or "travel to" moves you: it fills over `TeleportCastSeconds` (default 3; 0 moves
+    at once). Moving, being hurt or dying stops it, and a new summon or travel request replaces the cast.
+  - Fixes the Friends window's invite button being limited to players nearby: it now uses the same distance-free
+    check as "invite to group" from the group menu.
+  - Fixes quest kill credit for a group member again needing them near the kill (the same 100 m as XP and loot), as
+    before 0.16.7.9; a player outside the group still has to have damaged the mob.
 - **0.16.7.10:**
   - Fixes world messages over 4000 bytes being dropped without a trace: they are logged once per kind, and Housing
     sends a large house in parts so a full house reaches everyone (and a co-owner's edit is no longer lost).

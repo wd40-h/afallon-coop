@@ -1004,11 +1004,8 @@ internal static class MobSync
         return false;
     }
 
-    /// <summary>XP and loot: the local player took part, or a group member did near the kill.</summary>
+    /// <summary>XP, loot and quest credit: the local player took part, or a group member did near the kill.</summary>
     private static bool LocalParticipated(CombatEntity e) => LocalParticipated(e, RewardRanges.Kill);
-
-    /// <summary>Quest credit: the local player took part, or a group member did, at any distance.</summary>
-    private static bool LocalParticipatedForQuest(CombatEntity e) => LocalParticipated(e, RewardRanges.Quest);
 
     private static void AddParticipant(CombatEntity mob, byte player)
     {
@@ -2048,13 +2045,16 @@ internal static class MobSync
             return false;
         }
 
-        /// <summary>Quest kill credit (an event on the mob, fired whoever killed it): participants and their group, at any distance.</summary>
+        /// <summary>
+        /// Quest kill credit (an event on the mob, fired whoever killed it): we damaged it, or a group member did and we
+        /// are near the kill (the same range as XP and loot).
+        /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(PixelCrushers.RPGBuilderSupport.CombatEntityEvent), "OnEntityDied")]
         private static bool QuestCreditOnlyParticipants(CombatEntity __0)
         {
             if (!Active || !IsSynced(__0) || IsPetEntity(__0)) return true;
-            return LocalParticipatedForQuest(__0);
+            return LocalParticipated(__0);
         }
     }
 }
