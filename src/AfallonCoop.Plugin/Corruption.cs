@@ -29,10 +29,12 @@ internal static class Corruption
 {
     public const byte Kind = (byte)WorldKind.Corruption;
     private const byte OpStart = 1, OpState = 2, OpAsk = 3, OpInfested = 4, OpPulse = 5;
-    private const float AskAfter = 3f; // in the world that long in a new place: the group's state has come by then
+    private const float AskAfter = 3f;    // in the world that long in a new place: the group's state has come by then
+    private const float AskEvery = 5f;    // asked again that often: a run still at its altar's countdown has no state to give yet
+    private const float AskWindow = 90f;  // ... for this long after arriving
     private static readonly NetWriter Writer = new();
     private static string _place = "";
-    private static float _askAt = -1f;
+    private static float _askAt = -1f, _askUntil;
     private static int _levelBefore;
     private static bool _spawningAffixNpc;
 
@@ -134,11 +136,18 @@ internal static class Corruption
     {
         if (!GameInfo.InWorld) return;
         var place = Dungeons.Place;
-        if (place != _place) { _place = place; _askAt = Dungeons.InDungeon ? Time.unscaledTime + AskAfter : -1f; }
-        if (_askAt < 0f || Time.unscaledTime < _askAt) return;
-        _askAt = -1f;
+        float now = Time.unscaledTime;
+        if (place != _place)
+        {
+            _place = place;
+            _askAt = Dungeons.InDungeon ? now + AskAfter : -1f;
+            _askUntil = now + AskWindow;
+        }
+        if (_askAt < 0f || now < _askAt) return;
         var m = Manager;
-        if (m == null || m.CurrentCorruptionLevel > 0 || Others().Count == 0) return;
+        if (m == null || m.CurrentCorruptionLevel > 0 || now > _askUntil) { _askAt = -1f; return; } // running here, or given up
+        _askAt = now + AskEvery;
+        if (Others().Count == 0) return; // nobody there yet: look again
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpAsk);
         CoopManager.Session.SendWorld(Writer.Span);
     }

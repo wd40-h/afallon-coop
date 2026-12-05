@@ -100,7 +100,8 @@ internal static class Summon
                 { Hud.Notify("Cannot be summoned: " + why); return; }
                 string who = Groups.Name(from);
                 _pending = (from, place, pos, who);
-                Groups.Ask($"{who} summons you. Go there?", () => Go(from, place, pos, who), () => Hud.Notify($"You declined {who}'s summon"));
+                float asked = Time.unscaledTime;
+                Groups.Ask($"{who} summons you. Go there?", () => GoToSummon(from, place, pos, who, asked), () => Hud.Notify($"You declined {who}'s summon"));
                 break;
             }
             case OpWhere:
@@ -128,6 +129,16 @@ internal static class Summon
         _pending = null;
         Go(p.other, p.place, p.pos, p.who);
         return "going to " + p.who;
+    }
+
+    private const float SummonStale = 30f; // a summon answered later than this no longer says where they are
+
+    private static void GoToSummon(byte other, string place, Vector3 pos, string who, float askedAt)
+    {
+        if (Time.unscaledTime - askedAt <= SummonStale) { Go(other, place, pos, who); return; }
+        _pending = null;
+        Hud.Notify($"{who}'s summon is old: going to where they are now");
+        TravelTo(other); // asks where they are now
     }
 
     private static void Go(byte other, string place, Vector3 pos, string who)

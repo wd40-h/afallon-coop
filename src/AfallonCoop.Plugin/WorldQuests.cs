@@ -22,6 +22,13 @@ internal static class WorldQuests
     private static readonly NetWriter Writer = new();
     private static float _nextSend;
     private static bool _applying;
+
+    /// <summary>
+    /// Quests this machine has just completed, and when. The area's machine may have a state of its own in flight
+    /// that still says "active": starting the quest again from it would hand it out a second time.
+    /// </summary>
+    private static readonly Dictionary<int, float> JustCompleted = new();
+    private const float CompletedGuard = 10f;
     private static string _zonesScene = "";
     private static readonly Dictionary<uint, WorldQuestZone> Zones = new();
 
@@ -138,7 +145,7 @@ internal static class WorldQuests
             }
             // 3. quests that started there: the game's start here (auto-accept in its zone)
             foreach (var (id, e) in mine)
-                if ((int)e.state != Active && theirs.TryGetValue(id, out var t) && t.state == Active)
+                if ((int)e.state != Active && theirs.TryGetValue(id, out var t) && t.state == Active && !JustCompletedHere(id))
                     try { m.Activate(e); } catch (Exception ex) { Plugin.ModLog.LogWarning("World quest start: " + ex.Message); }
             // 4. their timers
             float now = Time.time;
@@ -154,9 +161,13 @@ internal static class WorldQuests
     }
 
     /// <summary>Completed here: the area's machine ends it for the area.</summary>
+    private static bool JustCompletedHere(int questId) =>
+        JustCompleted.TryGetValue(questId, out var at) && Time.unscaledTime - at < CompletedGuard;
+
     private static void Completed(RPGQuest quest)
     {
         if (!Following || quest == null) return;
+        JustCompleted[quest.ID] = Time.unscaledTime;
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpCompleted); Writer.I32(StableHash.Of(Dungeons.Place)); Writer.I32(quest.ID);
         CoopManager.Session.SendWorld(Writer.Span);
     }

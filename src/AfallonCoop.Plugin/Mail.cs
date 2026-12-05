@@ -121,6 +121,9 @@ internal static class Mail
             if (!m.RemoveFromBag(-1, a, a.Count)) { error = $"{ItemName(a.ItemID)} is no longer in your bags."; break; }
             items.Add((a.ItemID, a.Count, data));
         }
+        if (error != null && items.Count == 0) return false; // nothing has left the bags: nothing is sent
+        bool partial = error != null; // some items are gone from the bags already: they go with the letter, not into the void
+        int sentItems = items.Count;
         if (gold > 0) m.ChangeGold(-1, -gold);
         string text = $"From {MyName}: {subject}" + (body.Length > 0 ? BodyMark + body : "");
         string key = To[to].key;
@@ -131,9 +134,17 @@ internal static class Mail
             foreach (var (item, count, data) in items) { Writer.I32(item); Writer.I32(count); Writer.Blob(data ?? Array.Empty<byte>()); }
             s.SendWorld(Writer.Span);
         }
+        string who = To[to].name.Replace(" (offline)", "");
+        if (partial)
+        {
+            Attached.RemoveRange(0, sentItems); // the ones that went; the rest stay on the form
+            error += $" The letter went with the {sentItems} item(s) before it; the rest are still attached.";
+            Hud.Notify($"Letter sent to {who}, but not everything you attached");
+            return false;
+        }
         Attached.Clear();
-        Hud.Notify($"Letter sent to {To[to].name.Replace(" (offline)", "")}");
-        return error == null;
+        Hud.Notify($"Letter sent to {who}");
+        return true;
     }
 
     public static void Receive(byte from, ref NetReader r)

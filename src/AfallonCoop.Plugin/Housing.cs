@@ -24,7 +24,9 @@ namespace AfallonCoop.Plugin;
 internal static class Housing
 {
     public const byte Kind = (byte)WorldKind.Housing;
-    private const byte OpHouse = 1, OpEdit = 2, OpBuilding = 3;
+    private const byte OpHouse = 1, OpEdit = 2, OpBuilding = 3, OpChunk = 4;
+    private const int MaxMessage = 3500;  // a world message is dropped over 4000 bytes: longer ones go in parts
+    private const int ChunkBytes = 3000;
     private static readonly NetWriter Writer = new();
 
     private struct Piece { public int Prop, Item; public Vector3 Pos, Rot; }
@@ -112,7 +114,53 @@ internal static class Housing
         _resend = false;
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpHouse);
         WriteHouse(mine);
-        CoopManager.Session.SendWorld(Writer.Span);
+        SendWhole();
+    }
+
+    // ---------------- long messages: in parts ----------------
+    //
+    // A piece of furniture is 32 bytes, so a house of some hundred pieces is more than one world message may hold (it
+    // would be dropped, unseen). The message in the writer goes whole when it fits; else it is cut into parts that
+    // the receiver puts back together (per sender: the connection keeps their order) and handles as the whole one.
+
+    private static byte _chunkId;
+    private sealed class PartsInProgress { public byte Id; public int Total; public readonly List<byte[]> Parts = new(); }
+    private static readonly Dictionary<byte, PartsInProgress> Assembling = new();
+
+    /// <summary>Send what is in the writer (kind, op, body): whole, or in parts when it is too long for one message.</summary>
+    private static void SendWhole()
+    {
+        var s = CoopManager.Session;
+        if (Writer.Length <= MaxMessage) { s.SendWorld(Writer.Span); return; }
+        var all = Writer.Span.Slice(1).ToArray(); // op + body
+        int total = (all.Length + ChunkBytes - 1) / ChunkBytes;
+        if (total > byte.MaxValue) { Plugin.ModLog.LogWarning($"Housing: a message of {all.Length} bytes is too long to send"); return; }
+        byte id = ++_chunkId;
+        for (int i = 0; i < total; i++)
+        {
+            int from = i * ChunkBytes, length = Math.Min(ChunkBytes, all.Length - from);
+            Writer.Reset(); Writer.U8(Kind); Writer.U8(OpChunk); Writer.U8(id); Writer.U8((byte)i); Writer.U8((byte)total);
+            Writer.Blob(new ReadOnlySpan<byte>(all, from, length));
+            s.SendWorld(Writer.Span);
+        }
+    }
+
+    private static void OnChunk(byte from, ref NetReader r)
+    {
+        byte id = r.U8(), index = r.U8(), total = r.U8();
+        var part = r.Blob();
+        if (index == 0) Assembling[from] = new PartsInProgress { Id = id, Total = total };
+        if (!Assembling.TryGetValue(from, out var a) || a.Id != id || a.Parts.Count != index) { Assembling.Remove(from); return; } // a part is missing: the next whole message replaces it
+        a.Parts.Add(part);
+        if (a.Parts.Count < a.Total) return;
+        Assembling.Remove(from);
+        int length = 0;
+        foreach (var p in a.Parts) length += p.Length;
+        var whole = new byte[length];
+        int at = 0;
+        foreach (var p in a.Parts) { p.CopyTo(whole, at); at += p.Length; }
+        var inner = new NetReader(whole);
+        Receive(from, ref inner);
     }
 
     /// <summary>Someone joined: they learn my house. Someone left: their houses are the game's own again here.</summary>
@@ -131,6 +179,7 @@ internal static class Housing
             foreach (var prop in h.Props) Refresh(prop);
         }
         foreach (var id in new List<byte>(Building.Keys)) if (!s.Players.ContainsKey(id)) Building.Remove(id);
+        foreach (var id in new List<byte>(Assembling.Keys)) if (!s.Players.ContainsKey(id)) Assembling.Remove(id);
     }
 
     // ---------------- one builder per house at a time ----------------
@@ -344,7 +393,7 @@ internal static class Housing
         Writer.Reset(); Writer.U8(Kind); Writer.U8(OpEdit); Writer.U8(_sessionOwner); Writer.I32(_session);
         WritePieces(pieces);
         Writer.U16((ushort)_sessionClaimed.Count); foreach (var k in _sessionClaimed) Writer.Str(k);
-        CoopManager.Session.SendWorld(Writer.Span);
+        SendWhole();
     }
 
     private static void OnEdit(byte from, ref NetReader r)
@@ -383,6 +432,7 @@ internal static class Housing
         {
             case OpHouse: OnHouse(from, ref r); break;
             case OpEdit: OnEdit(from, ref r); break;
+            case OpChunk: OnChunk(from, ref r); break;
             case OpBuilding: { int prop = r.I32(); if (prop < 0) Building.Remove(from); else Building[from] = prop; break; }
         }
     }

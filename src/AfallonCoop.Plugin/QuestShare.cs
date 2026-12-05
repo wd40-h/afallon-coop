@@ -22,6 +22,8 @@ internal static class QuestShare
     private static RPGQuest _viewed;
     private static int _offered = -1;   // the quest offered to me (its window open)
     private static byte _offeredBy;
+    private static float _offeredAt;
+    private const float OfferLife = 120f; // an offer left unanswered (window closed, declined) is not the sharer's to hear about any more
 
     private static CharacterEntries.QuestEntry Entry(int questId)
     {
@@ -74,7 +76,7 @@ internal static class QuestShare
         {
             panel.Show();
             panel.InitializeQuestContent(q, true); // as its giver offers it: Accept
-            _offered = questId; _offeredBy = from;
+            _offered = questId; _offeredBy = from; _offeredAt = UnityEngine.Time.unscaledTime;
             Hud.Notify($"{Groups.Name(from)} shares {q.entryDisplayName} with you");
         }
         catch (Exception ex) { Plugin.ModLog.LogWarning("Quest share: " + ex.Message); }
@@ -149,7 +151,7 @@ internal static class QuestShare
         {
             try
             {
-                if (__0 == null || __0.ID != _offered) return;
+                if (__0 == null || __0.ID != _offered || UnityEngine.Time.unscaledTime - _offeredAt > OfferLife) return;
                 _offered = -1;
                 Reply(_offeredBy, __0.ID, Accepted);
             }

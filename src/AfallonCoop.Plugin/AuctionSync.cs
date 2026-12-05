@@ -26,6 +26,7 @@ internal static class AuctionSync
     public const byte Kind = (byte)WorldKind.Auction;
     private const byte OpListings = 1, OpPost = 2, OpBuy = 3, OpBid = 4, OpCancel = 5, OpMail = 6, OpMailAck = 7, OpBrowsing = 8;
     private const int HostOwner = -9, FirstRemote = -10;
+    private const int MaxOwners = 254; // the count goes out as one byte, the host's own entry included
     private const int ChunkSize = 60;
 
     private static readonly NetWriter Writer = new();
@@ -142,19 +143,28 @@ internal static class AuctionSync
         var s = CoopManager.Session;
         var list = new List<AuctionListing>();
         foreach (var l in m.State.Listings) if (l != null && m.IsActive(l)) list.Add(l);
-        int chunks = Math.Max(1, (list.Count + ChunkSize - 1) / ChunkSize);
+        // The first chunk carries only the owners named by a listing (the persisted list grows with every player that
+        // ever sold: all of them in one message could pass the size limit), the listings follow in chunks of their own.
+        var named = new HashSet<int>();
+        foreach (var l in list) { named.Add(l.Seller == -1 ? HostOwner : l.Seller); named.Add(l.Bidder == -1 ? HostOwner : l.Bidder); }
+        var owners = new List<Owner>();
+        foreach (var o in Owners) if (named.Contains(o.Id) && owners.Count < MaxOwners) owners.Add(o);
+        int chunks = 1 + (list.Count + ChunkSize - 1) / ChunkSize;
         _snapshot++;
         for (int c = 0; c < chunks; c++)
         {
             Writer.Reset(); Writer.U8(Kind); Writer.U8(OpListings); Writer.I32(_snapshot); Writer.U16((ushort)c); Writer.U16((ushort)chunks); Writer.F64(m.Clock);
             if (c == 0)
             {
-                // owners: the host and every known player (their session id when here, so each finds itself)
-                Writer.U8((byte)Math.Min(Owners.Count + 1, 255));
+                // owners: the host and those named (their session id when here, so each finds itself)
+                Writer.U8((byte)(owners.Count + 1));
                 Writer.I32(HostOwner); Writer.Str(Groups.Name(s.LocalId)); Writer.U8(s.LocalId);
-                foreach (var o in Owners) { Writer.I32(o.Id); Writer.Str(o.Name); Writer.U8(PlayerOf(o.Id)); }
+                foreach (var o in owners) { Writer.I32(o.Id); Writer.Str(o.Name); Writer.U8(PlayerOf(o.Id)); }
+                Writer.U8(0); // no listings in this chunk
+                Send();
+                continue;
             }
-            int from = c * ChunkSize, to = Math.Min(list.Count, from + ChunkSize);
+            int from = (c - 1) * ChunkSize, to = Math.Min(list.Count, from + ChunkSize);
             Writer.U8((byte)(to - from));
             for (int i = from; i < to; i++)
             {

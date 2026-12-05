@@ -247,4 +247,21 @@ public class SessionTests
         Assert.Equal(3, lines.Count);
         Assert.All(lines, l => Assert.EndsWith(":hi", l));
     }
+    [Fact]
+    public void An_oversized_payload_is_not_sent_and_is_logged_once_per_kind()
+    {
+        var n = Start(1);
+        var logs = new List<string>();
+        n.Host.Log += logs.Add;
+        int got = 0;
+        n.Clients[0].WorldReceived += (_, _) => got++;
+        var big = new byte[4001];
+        big[0] = 42;
+        n.Host.SendWorld(big);
+        n.Host.SendWorld(big);
+        n.Host.SendWorld(new byte[] { 43 });
+        n.Pump();
+        Assert.Equal(1, got);
+        Assert.Single(logs, l => l.Contains("kind 42"));
+    }
 }

@@ -71,9 +71,17 @@ internal static class Duel
                 var shell = PlayerShells.Get(from);
                 string why = null;
                 if (Service == null || shell == null || !Service.CanChallenge(shell, out why)) { Send(OpAnswer, from, w => w.U8(0)); if (why != null) Hud.Notify($"{Groups.Name(from)} challenged you, but: {why}"); return; }
-                _asked = (from, UnityEngine.Time.unscaledTime);
+                float now = UnityEngine.Time.unscaledTime;
+                if (_opponent != 255 || (_asked is { } open && now - open.at < AskStale))
+                {
+                    // one challenge at a time: a second would take the first one's popup over (it answers whoever asked last)
+                    Send(OpAnswer, from, w => w.U8(0));
+                    Hud.Notify($"{Groups.Name(from)} challenged you while you were busy");
+                    return;
+                }
+                _asked = (from, now);
                 string who = Groups.Name(from);
-                Groups.Ask($"{who} challenges you to a duel. Accept?", () => Answer(true), () => Answer(false));
+                Groups.Ask($"{who} challenges you to a duel. Accept?", () => AnswerTo(from, true), () => AnswerTo(from, false));
                 break;
             }
             case OpAnswer:
@@ -89,6 +97,11 @@ internal static class Duel
             case OpCancel: EndFromOther(from, false, r.Str()); break;
         }
     }
+
+    private const float AskStale = 30f; // a challenge nobody answered this long ago no longer holds the line
+
+    /// <summary>The popup's answer: only to the challenge it was made for.</summary>
+    private static string AnswerTo(byte challenger, bool yes) => _asked?.from == challenger ? Answer(yes) : "no challenge";
 
     /// <summary>My answer to the challenge shown to me (the popup or the dev bridge).</summary>
     public static string Answer(bool yes)

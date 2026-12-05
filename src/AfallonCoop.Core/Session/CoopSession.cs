@@ -195,7 +195,7 @@ public sealed class CoopSession : IDisposable
 
     private void SendPayload(bool isFx, MsgType type, ReadOnlySpan<byte> payload, bool reliable)
     {
-        if (!CanSendPayload(payload)) return;
+        if (!CanSendPayload(payload, isFx)) return;
         PayloadSent?.Invoke(isFx, payload[0], payload.Length);
         var writer = _outbox.Begin(type);
         writer.U8(LocalId);
@@ -210,7 +210,7 @@ public sealed class CoopSession : IDisposable
     /// </summary>
     public void SendWorldStreamTo(byte player, ReadOnlySpan<byte> payload)
     {
-        if (player == LocalId || !CanSendPayload(payload)) return;
+        if (player == LocalId || !CanSendPayload(payload, isFx: false)) return;
         PayloadSent?.Invoke(false, payload[0], payload.Length);
         if (IsHost) SendWorldStreamFromHost(player, payload);
         else SendWorldStreamThroughHost(player, payload);
@@ -235,8 +235,17 @@ public sealed class CoopSession : IDisposable
         _outbox.ToHost(Delivery.UnreliableUnordered);
     }
 
-    private bool CanSendPayload(ReadOnlySpan<byte> payload) =>
-        State == SessionState.Connected && payload.Length > 0 && payload.Length <= MaxPayloadBytes;
+    private readonly HashSet<(bool Fx, byte Kind)> _oversizeLogged = new();
+
+    private bool CanSendPayload(ReadOnlySpan<byte> payload, bool isFx)
+    {
+        if (State != SessionState.Connected || payload.Length == 0) return false;
+        if (payload.Length <= MaxPayloadBytes) return true;
+        // never sent, and nobody would know: a sender that outgrew the limit is a bug to fix (split the message)
+        if (_oversizeLogged.Add((isFx, payload[0])))
+            Log?.Invoke($"Payload of kind {payload[0]} is {payload.Length} bytes, over the {MaxPayloadBytes}-byte limit: not sent");
+        return false;
+    }
 
     /// <summary>Host: send a player away, with the reason they see.</summary>
     public void Kick(byte player, string reason)
