@@ -5,6 +5,19 @@ All notable changes to the mod, newest first. Everyone needs the same version to
 Versions follow the game's: `<game version>.<mod patch>`. So `0.16.7.1` is the first mod release for Afallon
 0.16.7, `0.16.7.2` the second, and so on. Entries below the first game-based version keep the old numbering.
 
+- **0.16.7.10:**
+  - Fixes world messages over 4000 bytes being dropped without a trace: they are logged once per kind, and Housing
+    sends a large house in parts so a full house reaches everyone (and a co-owner's edit is no longer lost).
+  - Fixes the auction owners block sharing one message with the listings and growing with every player who ever sold:
+    it now carries only the owners a listing names, and the count matches what is written.
+  - Fixes a world quest starting again for a player who just completed it while the area's state was still in flight.
+  - Fixes a player arriving during a corruption run's altar countdown asking only once: they now ask again for 90 s and
+    join the run when it starts.
+  - Fixes a partly failed mail attachment: nothing is sent if nothing left the bags; otherwise the letter goes with
+    what was removed, the rest stay attached, and the sender is told.
+  - Fixes a second duel challenge taking over an open one, and a popup answering the wrong challenger.
+  - Fixes a quest offer left unanswered still counting after 2 minutes.
+  - Fixes a summon accepted after 30 s travelling to the old spot instead of where the summoner is now.
 - **0.16.7.9:**
   - Fixes a dead mob standing alive at 1 HP when it was first seen dead (its death message came before the mob was known),
     and a leaving player's mobs or kill credit lingering for the next player who gets their number.
